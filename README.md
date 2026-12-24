@@ -20,7 +20,7 @@ Fermion Research とは無関係の、非公式のアプリです。
 - **長い文章を読む**: 最大131Kトークン（日本語で約10万文字）まで。長さはスライダーで変えられます。
 - **Webで調べる**: 検索してページを読み、出典のURLを付けて答えます。いつでもオフにできます。
 - **回答を見直す**: 「ループ」を2以上にすると、回答をもう一度検討し、間違いのある箇所だけを直します。
-- **GPUメモリをできるだけ使わない**: 会話中で約6.8GB。何度会話しても増えません。5分使わないか、他のソフトがGPUを必要とすると自動で解放し、ボタンですぐに空けることもできます。
+- **GPUメモリをできるだけ使わない**: 会話中で約6.7GB。何度会話しても増えません。3分使わないか、最小化して1分たつか、他のソフトがGPUを必要とすると自動で解放します。ボタンですぐに空けることもできます。
 - **他のアプリから使う**: OpenAI互換のAPIとしても使えます（モデルの読み込み中のみ）。
 
 | 桜 | 夜桜 |
@@ -39,12 +39,14 @@ Fermion Research とは無関係の、非公式のアプリです。
 
 GPUメモリの使用量（RTX 5060 Ti での実測）:
 
-| 文脈の長さ | 32K | 64K | 96K | 131K |
-|---|---|---|---|---|
-| 会話中 | 約6.8GB | 約7.1GB | 約7.3GB | 約7.6GB |
-| 上限近くの長文を読む間 | 約7.6GB | 約8.3GB | 約9.3GB | 約9.5GB |
+| 文脈の長さ | 16K | 32K | 64K | 96K | 131K |
+|---|---|---|---|---|---|
+| 会話中 | 約6.7GB | 約6.8GB | 約7.1GB | 約7.3GB | 約7.6GB |
+| 上限近くの長文を読む間 | 約7.2GB | 約7.5GB | 約8.3GB | 約9.3GB | 約9.5GB |
 
-初期設定の「自動」では、会話の長さに合わせて32Kから必要な分だけ広げます。広げるときは、モデルの読み込み直しに約30秒かかります。
+メインメモリの使用量は、モデルの読み込み中に一時的に約7.5GB、会話中は約2GBです。
+
+初期設定の「自動」では、会話の長さに合わせて必要な分だけ広げます（Webがオンなら32K、フォルダを使うなら64Kから）。広げるときは、モデルの読み込み直しに約30秒かかります。
 
 ## インストール
 
@@ -55,7 +57,9 @@ GPUメモリの使用量（RTX 5060 Ti での実測）:
 3. インストーラーを実行します。
    - Windows: `install.cmd` をダブルクリック
    - macOS / Linux: ターミナルで `sh install.sh`
-4. 「花明かり」のアイコンから起動します（Windows: デスクトップ、macOS: ホームの「アプリケーション」フォルダ、Linux: アプリ一覧）。
+4. 「花明かり」のアイコンから起動します（Windows: デスクトップとスタートメニュー、macOS: ホームの「アプリケーション」フォルダ、Linux: アプリ一覧）。
+
+Windows では、アイコンを右クリックして「タスクバーにピン留めする」を選ぶと、次から1クリックで起動できます。起動中にもう一度押すと、開いているウィンドウが前面に出ます。
 
 最初にメッセージを送るとき、モデル（約4.8GB）を自動でダウンロードします。フォルダを移動したときは、インストーラーをもう一度実行してください。
 
@@ -126,7 +130,7 @@ Hanaakari (花明かり, "the glow of cherry blossoms at night") is an unofficia
 
 - Pick a folder and let the model read and edit its files. Every change is shown as a diff and needs your approval.
 - Context of up to 131K tokens, optional web search, and a review loop that corrects only the wrong parts of an answer.
-- Uses about 6.8 GB of GPU memory during a chat. The model loads when you start typing, and frees the GPU after five idle minutes or when another program needs it.
+- Uses about 6.7 GB of GPU memory during a chat. The model loads when you start typing, and frees the GPU after three idle minutes, one minute after you minimize the window, or when another program needs it.
 
 **Requirements:** Windows 10/11 or Linux (x86_64) with an NVIDIA GPU (RTX 20 or newer, 8 GB or more, 10 GB for the longest texts), or a Mac with Apple silicon, macOS 26 or later and 16 GB of memory. The model has been run on Windows only. On Linux and macOS, automated tests cover the window and the file tools, but not the model.
 

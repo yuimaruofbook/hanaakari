@@ -25,15 +25,18 @@ STATE = ROOT / "studio"
 LOG = STATE / "app-server.log"
 HISTORY = ROOT / "history"
 INSTRUCTIONS = ROOT / "AGENTS.md"
+MINIMIZED = STATE / "minimized"  # exists while the window is minimized; tells the model process to wait less
 # The files the engine loads: https://huggingface.co/FermionResearch/Neutrino-2 and Neutrino-2-Draft
 WEIGHTS = [ROOT / "models" / name for name in (
     ("neutrino-2-mac.weights", "neutrino-2-draft-mac-v4.weights") if MAC else ("neutrino-2-server.weights",))]
-IDLE_SECONDS = int(os.environ.get("HANAAKARI_IDLE_SECONDS", "300"))
+IDLE_SECONDS = int(os.environ.get("HANAAKARI_IDLE_SECONDS", "180"))
+MINIMIZED_IDLE_SECONDS = min(60, IDLE_SECONDS)
 
 # Context sizes the user can pick. GPU memory in GB, measured on an RTX 5060 Ti: "gpu" during a chat, "peak" while
 # reading a text that fills the context.
 SIZES = {
-    "32K": {"tokens": 32768, "gpu": 6.8, "peak": 7.6},
+    "16K": {"tokens": 16384, "gpu": 6.7, "peak": 7.2},
+    "32K": {"tokens": 32768, "gpu": 6.8, "peak": 7.5},
     "64K": {"tokens": 65536, "gpu": 7.1, "peak": 8.3},
     "96K": {"tokens": 98304, "gpu": 7.3, "peak": 9.3},
     "131K": {"tokens": 131072, "gpu": 7.6, "peak": 9.5},
@@ -87,7 +90,8 @@ def run_server(parent_pid, port, size):
         while parent_runs():
             time.sleep(1)
             idle = time.monotonic() - last_used if last_used and not active else 0
-            if idle > IDLE_SECONDS or idle > 10 and limits and limits.wanted_by_others():
+            limit = MINIMIZED_IDLE_SECONDS if MINIMIZED.exists() else IDLE_SECONDS
+            if idle > limit or idle > 10 and limits and limits.wanted_by_others():
                 break
         os._exit(0)
 
@@ -117,6 +121,7 @@ def start_server(port, size):
     STATE.mkdir(exist_ok=True)
     env = {**os.environ, "FERMION_HOME": str(ROOT), "PYTHONUTF8": "1",
            "CUBLAS_WORKSPACE_CONFIG": ":16:8",  # its smallest buffer: 50 to 90 MB less on the GPU, same speed
+           "MIMALLOC_PURGE_DELAY": "0",  # return freed main memory at once: 0.9 GB less after loading
            "OMP_NUM_THREADS": "4"}  # by default loading takes every core, for only a few seconds less
     # Normal priority: with a lower one, loading took over 2 minutes whenever another program kept the CPU busy.
     if all(w.exists() for w in WEIGHTS):
@@ -267,23 +272,30 @@ def open_window(api, port):
     page.parent.mkdir(parents=True, exist_ok=True)
     page.write_text(ui.render(port, SIZES, "モデルを読み込み中です（約30秒）…" if all(w.exists() for w in WEIGHTS)
                               else "モデル（約4.8GB）をダウンロード中です。時間がかかります…"), "utf-8")
-    webview.create_window("花明かり", str(page), js_api=api, width=1280, height=850, text_select=True)
+    window = webview.create_window(desktop.TITLE, str(page), js_api=api, width=1280, height=850, text_select=True)
+    MINIMIZED.unlink(missing_ok=True)
+    window.events.minimized += lambda: MINIMIZED.touch()
+    window.events.restored += lambda: MINIMIZED.unlink(missing_ok=True)
+    window.events.maximized += lambda: MINIMIZED.unlink(missing_ok=True)
     return pick_port(42001)
 
 
 def main():
     STATE.mkdir(exist_ok=True)
     if not desktop.only_instance(STATE):
-        webview.create_window("花明かり", html="<p style='font:16px sans-serif'>花明かりはすでに起動しています。</p>",
-                              width=420, height=140)
-        webview.start()
+        if not desktop.show_running():
+            webview.create_window(desktop.TITLE, html="<p style='font:16px sans-serif'>花明かりはすでに起動しています。</p>",
+                                  width=420, height=140)
+            webview.start()
         return
 
+    desktop.claim_taskbar_icon()
     port = pick_port(8000)
     api = Api(port)
     page_port = open_window(api, port)
     try:
-        webview.start(private_mode=False, storage_path=str(STATE / "webview"), http_port=page_port)
+        webview.start(private_mode=False, storage_path=str(STATE / "webview"), http_port=page_port,
+                      icon=str(ROOT / "docs" / ("icon.ico" if desktop.WINDOWS else "icon.png")))
     finally:
         api.close_browser()
         if api._proc:

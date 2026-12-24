@@ -2,6 +2,7 @@
 
 The model itself (about 4.8 GB) is downloaded by the engine when it is first needed.
 """
+import ctypes
 import hashlib
 import io
 import os
@@ -14,8 +15,11 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
+import uuid
 import zipfile
 from pathlib import Path
+
+import desktop
 
 HERE = Path(__file__).resolve().parent
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
@@ -62,20 +66,46 @@ def browser():
         tarfile.open(fileobj=io.BytesIO(data)).extractall(target, filter="data")
 
 
+def set_app_id(shortcut):
+    """Mark a shortcut as belonging to the app's window, so that pinning either to the taskbar gives one icon."""
+    class Key(ctypes.Structure):
+        _fields_ = [("format", ctypes.c_byte * 16), ("id", ctypes.c_uint32)]
+
+    class Value(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_uint16), ("reserved", ctypes.c_uint16 * 3), ("text", ctypes.c_wchar_p), ("rest", ctypes.c_void_p)]
+
+    def method(index, *arguments):  # of the COM interface IPropertyStore
+        table = ctypes.cast(store, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        call = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, *(ctypes.c_void_p for _ in arguments))
+        return call(table[index])(store, *arguments)
+
+    interface = (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99").bytes_le)
+    app_id = Key((ctypes.c_byte * 16).from_buffer_copy(uuid.UUID("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3").bytes_le), 5)
+    string, read_write = 31, 2
+    store = ctypes.c_void_p()
+    ctypes.OleDLL("ole32").CoInitialize(None)
+    ctypes.OleDLL("shell32").SHGetPropertyStoreFromParsingName(
+        ctypes.c_wchar_p(shortcut), None, read_write, ctypes.byref(interface), ctypes.byref(store))
+    method(6, ctypes.byref(app_id), ctypes.byref(Value(string, text=desktop.APP_ID)))  # SetValue
+    method(7)  # Commit
+    method(2)  # Release
+
+
 def launcher():
     """An icon to start the app. Returns where it is."""
-    app, icon = HERE / "app.py", (HERE / "docs" / "icon.png").read_bytes()
+    app = HERE / "app.py"
     if WINDOWS:
-        ico = HERE / "bin" / "icon.ico"
-        ico.parent.mkdir(exist_ok=True)
-        ico.write_bytes(struct.pack("<HHHBBBBHHII", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(icon), 22) + icon)
-        script = ("$p=[Environment]::GetFolderPath('Desktop')+'\\'+$env:NAME+'.lnk';"
+        script = ("foreach($f in 'Desktop','Programs'){$p=[Environment]::GetFolderPath($f)+'\\'+$env:NAME+'.lnk';"
                   "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.TargetPath=$env:TARGET;"
-                  "$s.Arguments='\"'+$env:APP+'\"';$s.WorkingDirectory=$env:FOLDER;$s.IconLocation=$env:ICON;$s.Save()")
-        env = {**os.environ, "NAME": "花明かり", "TARGET": str(PYTHON.with_name("pythonw.exe")), "APP": str(app),
-               "FOLDER": str(HERE), "ICON": str(ico)}
-        subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, env=env)
-        return "デスクトップの「花明かり」"
+                  "$s.Arguments='\"'+$env:APP+'\"';$s.WorkingDirectory=$env:FOLDER;$s.IconLocation=$env:ICON;$s.Save();"
+                  "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$p}")
+        env = {**os.environ, "NAME": desktop.TITLE, "TARGET": str(PYTHON.with_name("pythonw.exe")), "APP": str(app),
+               "FOLDER": str(HERE), "ICON": str(HERE / "docs" / "icon.ico")}
+        made = subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, env=env, stdout=subprocess.PIPE)
+        for path in made.stdout.decode("utf-8").splitlines():
+            set_app_id(path)
+        return "デスクトップとスタートメニューの「花明かり」"
+    icon = (HERE / "docs" / "icon.png").read_bytes()
     if MAC:
         contents = Path.home() / "Applications" / "Hanaakari.app" / "Contents"
         for folder in ("MacOS", "Resources"):

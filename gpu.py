@@ -5,11 +5,14 @@ Left alone it keeps a copy of every conversation on the GPU (up to 2 GB), and Py
 """
 import copy
 import ctypes
+import gc
 import os
 import sys
 from collections import OrderedDict
 
 import torch
+
+import desktop
 
 MB = 1 << 20
 
@@ -43,7 +46,7 @@ class RamCache:
     They are needed when a conversation does not continue exactly where the live cache ends, for example because its last
     answer splits into other tokens when it is read back. Without them the whole conversation would be read again."""
 
-    def __init__(self, engine_cache, device="cuda", max_bytes=2048 * MB):
+    def __init__(self, engine_cache, device="cuda", max_bytes=400 * MB):
         self.engine_cache, self.device, self.max_bytes, self.copies = engine_cache, device, max_bytes, OrderedDict()
 
     def put(self, adapter, sha, tokens, cache, logits):
@@ -95,14 +98,19 @@ def memory():
     return found.free, found.used
 
 
+# For contexts up to so many tokens: MB for reading a text and for putting a copy back, tokens read at a time, attention
+# scores computed at a time. Tested with a full context each. Smaller blocks lower the peak only for the short contexts;
+# at 131K they take minutes. With 700 MB at 32K, 1100 at 64K or 1650 at 131K a copy no longer fits.
+LIMITS = [(16384, (700, 512, 16_000_000)), (32768, (900, 512, 16_000_000)),
+          (65536, (1350, 1024, 16_000_000)), (float("inf"), (2050, 1024, 96_000_000))]
+
+
 class Limits:
     def __init__(self, runtime, tokens):
         """`runtime` is the module fermion._neutrino2.runtime, `tokens` the context size. Call before the model loads."""
-        long = tokens > 65536
-        # Room for reading, and for putting a copy back. With 1100 and 1650 a nearly full context no longer fits.
-        self.work = (2050 if long else 1350) * MB
+        work, self.block, scores = next(limits for size, limits in LIMITS if tokens <= size)
+        self.work = work * MB
         self.free_at_start = 0
-        scores = 96_000_000 if long else 16_000_000  # attention scores at a time; more is not faster
         automatic = runtime._set_attention_budget
 
         def budget(scale=1.0):  # after an out-of-memory error the engine tries again with a smaller scale
@@ -111,6 +119,7 @@ class Limits:
         runtime._set_attention_budget = budget
 
     def loaded(self, engine):
+        engine._pf_block = self.block
         engine.model.prefix_cache = RamCache(engine.model.prefix_cache)
         limit = torch.cuda.memory_allocated() + self.work  # at the limit PyTorch reuses its freed blocks before it fails
         torch.cuda.set_per_process_memory_fraction(min(1.0, limit / torch.cuda.get_device_properties(0).total_memory))
@@ -124,7 +133,10 @@ class Limits:
         server._gpu_status = lambda eng: {**status(eng), "gpu_memory_used_gb": round(memory()[1] / 2**30, 2)}
 
     def rest(self):
+        """After loading and after every answer. Loading leaves over 1 GB behind in main memory."""
+        gc.collect()
         torch.cuda.empty_cache()
+        desktop.trim_memory()
 
     def wanted_by_others(self):
         """True when other programs have taken most of the memory that was free after loading."""

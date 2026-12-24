@@ -4,8 +4,9 @@ const MAX_LOOKUPS = 5;       // web rounds per question; the model otherwise kee
 const MAX_ROUNDS = 30;       // rounds with file work
 const SLOW_TOKENS = 15000;   // from here on, reading takes long enough to say so
 const SIZES = {{SIZES}};     // see app.py
-const AUTOMATIC = ["32K", "64K", "131K"];  // "automatic" takes the smallest that fits; each step up is a reload
+const AUTOMATIC = ["16K", "32K", "64K", "131K"];  // "automatic" takes the smallest that fits; each step up is a reload
 const LARGE = AUTOMATIC.at(-1);
+const REPLY_TOKENS = { none: 3000, low: 5000, medium: 7000, high: 15000, xhigh: 16384 };  // thinking and answer
 const FILE_CHANGES = ["edit_file", "write_file", "move_file", "delete_file"];
 const FILE_TOOLS = ["list_files", "search_files", "read_file", ...FILE_CHANGES];
 const ATTACHED = /<attached_file name="([^"]*)">\n[\s\S]*?\n<\/attached_file>\s*/g;
@@ -42,13 +43,14 @@ function tokensOf(msgs) {
 
 /* ---- Context size: 0 on the slider is automatic, the others are the sizes in SIZES ---- */
 const ctxSlider = document.getElementById("ctxSlider"), sizeNames = Object.keys(SIZES);
-const budgetOf = (size) => SIZES[size].tokens * 0.78;  // the rest is room for thinking and the reply
+/* What a conversation may take up; the rest is room for thinking and the reply. */
+const budgetOf = (size) => Math.max(SIZES[size].tokens / 2, SIZES[size].tokens - REPLY_TOKENS[effortSelect.value]);
 const fixedSize = () => sizeNames[ctxSlider.value - 1];  // undefined when automatic
 function sizeFor(tokens) {
   if (fixedSize()) return fixedSize();
   if (awake && loadedSize && budgetOf(loadedSize) >= tokens) return loadedSize;  // a change would cost a reload
-  // Work in a folder soon needs more than the smallest size.
-  const sizes = localStorage.getItem("folder") ? AUTOMATIC.slice(1) : AUTOMATIC;
+  // Files and web pages soon need more than the smallest sizes.
+  const sizes = AUTOMATIC.slice(localStorage.getItem("folder") ? 2 : webToggle.checked ? 1 : 0);
   return sizes.find((s) => budgetOf(s) >= tokens) || LARGE;
 }
 const memory = (size, before, after) => SIZES[size].gpu ? `${before}約${SIZES[size].gpu}GB${after}` : "";
@@ -197,7 +199,8 @@ function stepText(call, result = "") {
   const what = { web_search: `検索: ${a.query}`, open_page: `閲覧: ${a.url}`, list_files: `一覧: ${a.pattern || "すべてのファイル"}`,
     search_files: `ファイル内検索: ${a.text}`, read_file: `読み取り: ${a.path}`, edit_file: `編集: ${a.path}`,
     write_file: `書き込み: ${a.path}`, move_file: `移動: ${a.path} → ${a.new_path}`, delete_file: `削除: ${a.path}` }[name] || name;
-  return what + (result === DECLINED ? "（許可しませんでした）" : result.startsWith("Error") ? "（できませんでした）" : "");
+  // The model sometimes forgets an argument.
+  return what.replace(/(: | → )undefined/g, "") + (result === DECLINED ? "（許可しませんでした）" : result.startsWith("Error") ? "（できませんでした）" : "");
 }
 
 /* Shows a card and waits for the user's answer: "yes", "all" or "no". */

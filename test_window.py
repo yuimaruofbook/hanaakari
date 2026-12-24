@@ -84,6 +84,13 @@ def check(window, folder):
     js("document.getElementById('ctxPop').showPopover(); 0")
     inside = "(() => { const r = document.getElementById('ctxPop').getBoundingClientRect(); return r.width > 200 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; })()"
     assert until(inside)
+    if sys.platform == "win32":  # the model is unloaded sooner while the window is minimized
+        for change, minimized in ((window.minimize, True), (window.restore, False)):
+            change()
+            deadline = time.time() + 10
+            while app.MINIMIZED.exists() != minimized:
+                assert time.time() < deadline, f"minimized should be {minimized}"
+                time.sleep(0.1)
     if len(sys.argv) > 1:  # a picture of the screen, to look at the result on systems we do not have here
         time.sleep(1)
         subprocess.run({"darwin": ["screencapture", "-x"], "linux": ["import", "-window", "root"]}[sys.platform] + [sys.argv[1]], check=True)
@@ -94,7 +101,7 @@ def main():
     failed = []
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = Path(tmp).resolve()
-        app.STATE, app.HISTORY = tmp / "studio", tmp / "history"
+        app.STATE, app.HISTORY, app.MINIMIZED = tmp / "studio", tmp / "history", tmp / "minimized"
         folder = tmp / "作業"
         folder.mkdir()
         server = ThreadingHTTPServer(("127.0.0.1", 0), Model)

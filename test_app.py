@@ -35,9 +35,9 @@ with tempfile.TemporaryDirectory() as tmp:
     assert api.load_chat("abc1") == chat
     files_only = '<attached_file name="a b.txt">\nx\n</attached_file>\n\n'
     api.save_chat("abc2", [{"role": "user", "content": files_only + "要約して"}])
-    assert api.list_chats()[0]["title"] == "要約して"
+    assert {c["id"]: c["title"] for c in api.list_chats()}["abc2"] == "要約して"
     api.save_chat("abc2", [{"role": "user", "content": files_only}])
-    assert api.list_chats()[0]["title"] == "a b.txt"
+    assert {c["id"]: c["title"] for c in api.list_chats()}["abc2"] == "a b.txt"
     api.delete_chat("abc2")
     assert api.list_chats() == [{"id": "abc1", "title": "こんにちは 元気?"}]
     for bad in ("../app", "a/b", "", "a.b"):
