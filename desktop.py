@@ -1,12 +1,17 @@
 """The few things that differ between Windows, macOS and Linux."""
 import ctypes
 import os
+import socket
 import subprocess
 import sys
 
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 if sys.platform == "linux":
     os.environ.setdefault("PYWEBVIEW_GUI", "qt")  # what install.py sets up; pywebview would try GTK first
+if MAC:
+    # Python's web servers ask the network for the name of 127.0.0.1 when they start. macOS then shows a permission
+    # dialog and the window stays blank for half a minute. The name is not used.
+    socket.getfqdn = lambda name="": name
 NO_CONSOLE = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
 

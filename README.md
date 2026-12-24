@@ -32,8 +32,8 @@ Fermion Research とは無関係の、非公式のアプリです。
 | OS | 必要なもの | 確認の状況 |
 |---|---|---|
 | Windows 10 / 11 (x64) | NVIDIA GPU（RTX 20シリーズ以降、メモリ12GB以上を推奨） | RTX 5060 Ti 16GB で、モデルを含む全機能を確認 |
-| Linux (x86_64) | 同上 | 画面とファイル操作を自動テストで確認。**モデルを動かした確認はまだ** |
-| macOS | Apple シリコン、メモリ16GB以上 | 画面とファイル操作を自動テストで確認。**モデルを動かした確認はまだ** |
+| Linux (x86_64) | 同上 | インストール、画面、ファイル操作を自動テストで確認。**モデルを動かした確認はまだ** |
+| macOS 26 以降 | Apple シリコン、メモリ16GB以上 | 同上。仮想マシンではモデルを読み込めませんでした。**実機は未確認** |
 
 ディスクの空きは約10GB必要です。Intel Mac と、NVIDIA以外のGPUには対応していません。
 
@@ -63,8 +63,6 @@ Linux で画面が開かないときは、Qt に必要なライブラリを入�
 ```sh
 sudo apt install libegl1 libnss3 libasound2t64 libxkbcommon-x11-0 libxkbfile1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 fonts-noto-cjk
 ```
-
-macOS で「ローカルネットワーク上のデバイスを検出」の確認が出ることがあります。許可しなくても使えます。
 
 ## 使い方
 
@@ -128,7 +126,7 @@ Hanaakari (花明かり, "the glow of cherry blossoms at night") is an unofficia
 - Context of up to 131K tokens, optional web search, and a review loop that corrects only the wrong parts of an answer.
 - The model loads when you start typing and frees the GPU after five idle minutes.
 
-**Requirements:** Windows 10/11 or Linux (x86_64) with an NVIDIA GPU (RTX 20 or newer, 12 GB recommended), or a Mac with Apple silicon and 16 GB of memory. The model has been run on Windows only. On Linux and macOS, automated tests cover the window and the file tools, but not the model.
+**Requirements:** Windows 10/11 or Linux (x86_64) with an NVIDIA GPU (RTX 20 or newer, 12 GB recommended), or a Mac with Apple silicon, macOS 26 or later and 16 GB of memory. The model has been run on Windows only. On Linux and macOS, automated tests cover the window and the file tools, but not the model.
 
 **Install:** get [uv](https://docs.astral.sh/uv/getting-started/installation/), download the [latest source](https://github.com/yuimaruofbook/hanaakari/releases/latest), then run `install.cmd` (Windows) or `sh install.sh` (macOS, Linux).
 
