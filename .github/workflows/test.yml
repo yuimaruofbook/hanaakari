@@ -28,11 +28,14 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libegl1 libxcb-cursor0 libxkbcommon-x11-0 libnss3 libasound2t64 fonts-noto-cjk
       - name: Install
-        run: if [ "$RUNNER_OS" = Windows ]; then cmd //c "install.cmd < nul"; else sh install.sh; fi
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c "install.cmd < nul"; else sh install.sh; fi
       - name: The engine for this system loads
-        run: $PYTHON -c "from fermion._neutrino2.runtime import ColliderRuntime"
+        run: |
+          $PYTHON -c "from fermion._neutrino2.runtime import ColliderRuntime"
       - name: The browser reads a page
-        run: $PYTHON -c "import browser; b = browser.Browser(); r = b.run('open_page', {'url': 'https://example.com'}); b.close(); print(r[:80]); assert 'Example Domain' in r"
+        run: |
+          $PYTHON -c "import browser; b = browser.Browser(); r = b.run('open_page', {'url': 'https://example.com'}); b.close(); print(r[:80]); assert 'Example Domain' in r"
       - name: Tests without a window
         run: $PYTHON test_app.py
       - name: Tests in the real window
