@@ -1,0 +1,49 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: .venv/Scripts/python.exe }
+          - { os: macos-latest, python: .venv/bin/python }
+          - { os: ubuntu-latest, python: .venv/bin/python }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHON: ${{ matrix.python }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: false
+      - name: Libraries for the window
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libegl1 libxcb-cursor0 libxkbcommon-x11-0 libnss3 libasound2t64 fonts-noto-cjk
+      - name: Install
+        run: if [ "$RUNNER_OS" = Windows ]; then cmd //c "install.cmd < nul"; else sh install.sh; fi
+      - name: The engine for this system loads
+        run: $PYTHON -c "from fermion._neutrino2.runtime import ColliderRuntime"
+      - name: The browser reads a page
+        run: $PYTHON -c "import browser; b = browser.Browser(); r = b.run('open_page', {'url': 'https://example.com'}); b.close(); print(r[:80]); assert 'Example Domain' in r"
+      - name: Tests without a window
+        run: $PYTHON test_app.py
+      - name: Tests in the real window
+        run: |
+          case "$RUNNER_OS" in
+            Windows) $PYTHON test_window.py ;;
+            macOS) $PYTHON test_window.py screen.png ;;
+            Linux) xvfb-run -a -s "-screen 0 1400x1000x24" $PYTHON test_window.py screen.png ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        if: runner.os != 'Windows'
+        with:
+          name: screen-${{ runner.os }}
+          path: screen.png

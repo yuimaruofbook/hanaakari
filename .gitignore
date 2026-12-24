@@ -1,0 +1,9 @@
+# made by the installer or while running
+.venv/
+bin/
+models/
+studio/
+__pycache__/
+# private: chats and copies of changed files
+history/
+backup/
