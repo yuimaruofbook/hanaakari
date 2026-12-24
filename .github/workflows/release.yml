@@ -30,6 +30,9 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
       - run: cargo build --release --locked
+      - name: It needs no library that Windows lacks
+        if: runner.os == 'Windows'
+        run: "! grep -aoi 'vcruntime[0-9_]*.dll' target/release/hanaakari.exe"
       - name: Pack and attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
