@@ -1,0 +1,39 @@
+/* Only what Astryx has no part for. Nothing moves on its own: a constant animation would keep the GPU busy next to the model. */
+@import "@astryxdesign/core/reset.css";
+@import "@astryxdesign/core/astryx.css";
+@import "../theme/sakura.css";
+
+html, body, #root { height: 100%; margin: 0; }
+body { background: light-dark(#fdecf0, #17121b); }
+* { scrollbar-width: thin; scrollbar-color: var(--color-border-emphasized) transparent; }
+.blossom { display: inline-block; background: url("./art/blossom.svg") center / contain no-repeat; flex-shrink: 0; }
+
+/* Astryx blurs the text behind the message field. Without the GPU that costs a lot of processor time while scrolling. */
+.astryx-chat-layout > :last-child > :nth-last-child(2) { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--color-background-surface); }
+
+/* The clock beside it shows that work goes on; turning doubled the processor time of a growing answer. */
+.astryx-spinner * { animation: none !important; }
+
+/* Petals in the corner of the start screen, waves (seigaiha) at the foot of the history. */
+.astryx-side-nav { position: relative; }
+.astryx-side-nav > * { z-index: 1; }
+.astryx-side-nav > :last-child { background: none; }
+.astryx-side-nav::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 130px; pointer-events: none; opacity: 0.25;
+  background: url("./art/waves.svg") left bottom / 48px 24px; mask-image: linear-gradient(transparent, #000);
+}
+.petals { position: relative; }
+.petals::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.8;
+  background: url("./art/petals.svg") right top / 520px auto no-repeat;
+}
+
+[data-theme="dark"] .astryx-side-nav::after { opacity: 0.08; }
+[data-theme="dark"] .petals::before { opacity: 0.3; }
+.astryx-side-nav-item:not([data-selected], :hover, :focus-within) .chat-delete { opacity: 0; }
+
+/* Japanese needs more room between the lines than the Latin text the theme is made for. */
+.prose { --text-body-leading: 1.85; overflow-wrap: anywhere; }
+.answer > * + * { margin-block-start: var(--spacing-3); }  /* between the two parts of a growing answer */
+.preserve { white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-text { max-height: 11em; overflow: hidden; }

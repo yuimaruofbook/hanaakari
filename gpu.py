@@ -12,9 +12,15 @@ from collections import OrderedDict
 
 import torch
 
-import desktop
-
 MB = 1 << 20
+
+
+def trim_memory():
+    """Hand main memory that is not in use back to Windows; what is needed again comes back by itself."""
+    if sys.platform == "win32":
+        k32 = ctypes.WinDLL("kernel32")
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        ctypes.WinDLL("psapi").EmptyWorkingSet(ctypes.c_void_p(k32.GetCurrentProcess()))
 
 
 def _moved(value, device):
@@ -98,6 +104,15 @@ def memory():
     return found.free, found.used
 
 
+def sleep_while_waiting():
+    """CUDA waits for the GPU in a busy loop, which kept one processor core at 95% during every answer. Asleep it takes
+    a quarter of that, at the same speed. Only possible before the GPU is first used."""
+    cuda = ctypes.CDLL("nvcuda.dll" if sys.platform == "win32" else "libcuda.so.1")  # part of the driver
+    device, blocking_sync = ctypes.c_int(), 4
+    if cuda.cuInit(0) or cuda.cuDeviceGet(ctypes.byref(device), 0) or cuda.cuDevicePrimaryCtxSetFlags_v2(device, blocking_sync):
+        print("the processor will be busy while it waits for the GPU")
+
+
 # For contexts up to so many tokens: MB for reading a text and for putting a copy back, tokens read at a time, attention
 # scores computed at a time. Tested with a full context each. Smaller blocks lower the peak only for the short contexts;
 # at 131K they take minutes. With 700 MB at 32K, 1100 at 64K or 1650 at 131K a copy no longer fits.
@@ -108,6 +123,7 @@ LIMITS = [(16384, (700, 512, 16_000_000)), (32768, (900, 512, 16_000_000)),
 class Limits:
     def __init__(self, runtime, tokens):
         """`runtime` is the module fermion._neutrino2.runtime, `tokens` the context size. Call before the model loads."""
+        sleep_while_waiting()
         work, self.block, scores = next(limits for size, limits in LIMITS if tokens <= size)
         self.work = work * MB
         self.free_at_start = 0
@@ -136,7 +152,7 @@ class Limits:
         """After loading and after every answer. Loading leaves over 1 GB behind in main memory."""
         gc.collect()
         torch.cuda.empty_cache()
-        desktop.trim_memory()
+        trim_memory()
 
     def wanted_by_others(self):
         """True when other programs have taken most of the memory that was free after loading."""

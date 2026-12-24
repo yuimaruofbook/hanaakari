@@ -29,25 +29,26 @@ jobs:
           enable-cache: false
       - name: Libraries for the window
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libegl1 libnss3 libasound2t64 libxkbcommon-x11-0 libxkbfile1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 fonts-noto-cjk
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev xvfb imagemagick fonts-noto-cjk
+      - name: The page is what web/ builds
+        if: runner.os == 'Linux'
+        run: cd web && npm ci --ignore-scripts && node build.mjs && git diff --exit-code ../page
       - name: Install
         run: |
           if [ "$RUNNER_OS" = Windows ]; then cmd //c "install.cmd < nul"; else sh install.sh; fi
       - name: The engine for this system loads
         run: |
           $PYTHON -c "from fermion._neutrino2.runtime import ColliderRuntime"
-      - name: The browser reads a page
-        run: |
-          $PYTHON -c "import browser; b = browser.Browser(); r = b.run('open_page', {'url': 'https://example.com'}); b.close(); print(r[:80]); assert 'Example Domain' in r"
-      - name: Tests without a window
-        run: $PYTHON test_app.py
-      - name: Tests in the real window
+          $PYTHON test_engine.py
+      - name: Tests, also in the real window
         run: |
           case "$RUNNER_OS" in
-            Windows) $PYTHON test_window.py ;;
-            macOS) $PYTHON test_window.py screen.png ;;
-            Linux) xvfb-run -a -s "-screen 0 1400x1000x24" $PYTHON test_window.py screen.png ;;
+            Windows) cargo test --locked ;;
+            macOS) HANAAKARI_SCREENSHOT=$PWD/screen.png cargo test --locked ;;
+            Linux) HANAAKARI_SCREENSHOT=$PWD/screen.png xvfb-run -a -s "-screen 0 1400x1000x24" cargo test --locked ;;
           esac
+      - name: The browser reads a page
+        run: cargo test --locked --lib -- --ignored
       - uses: actions/upload-artifact@v7
         if: runner.os != 'Windows'
         with:

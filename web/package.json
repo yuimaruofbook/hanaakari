@@ -1,0 +1,17 @@
+{
+  "name": "hanaakari-page",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "0.7.34",
+    "@astryxdesign/core": "0.7.34",
+    "@astryxdesign/theme-neutral": "0.7.34",
+    "@stylexjs/stylex": "0.19.2",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}
