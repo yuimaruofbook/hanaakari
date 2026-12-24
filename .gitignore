@@ -1,6 +1,11 @@
 # made by the installer or while running
 .venv/
 bin/
+web/node_modules/
+target/
+/hanaakari
+/hanaakari.exe
+web/theme/
 models/
 studio/
 __pycache__/

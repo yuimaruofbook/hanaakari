@@ -1,4 +1,4 @@
-"""Sets up the app in this folder: Python packages, the obscura browser and a launcher. Run install.cmd or install.sh.
+"""Sets up the app in this folder: the engine's Python packages, two helper programs and a launcher. Run install.cmd or install.sh.
 
 The model itself (about 4.8 GB) is downloaded by the engine when it is first needed.
 """
@@ -19,16 +19,25 @@ import uuid
 import zipfile
 from pathlib import Path
 
-import desktop
-
 HERE = Path(__file__).resolve().parent
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 PYTHON = HERE / ".venv" / ("Scripts/python.exe" if WINDOWS else "bin/python")
-OBSCURA_URL = "https://github.com/h4ckf0r0day/obscura/releases/download/v0.2.9/"
-OBSCURA = {  # the systems the model's engine supports, with the SHA-256 of the browser for each
-    ("win32", "AMD64"): ("obscura-x86_64-windows.zip", "3f0b770e5eee4aa2f3de8c0fff871cab47f5ec3c315312f7659b420acc9554e9"),
-    ("linux", "x86_64"): ("obscura-x86_64-linux.tar.gz", "c96b3997f6a9993b113d3f680d4c0799583dace51bc6329803b34d9ec9c71b25"),
-    ("darwin", "arm64"): ("obscura-aarch64-macos.tar.gz", "4b3dbc9326c935954c6e7f7f119d5e0919b7e9c8647e713f415b87bd036813ca"),
+PROGRAM = HERE / ("hanaakari.exe" if WINDOWS else "hanaakari")  # comes with a release
+TITLE = "花明かり"
+APP_ID = "yuimaruofbook.hanaakari"  # as in src/desktop.rs
+# The programs beside the engine, for each system the engine supports, with the SHA-256 of the download.
+OBSCURA = "https://github.com/h4ckf0r0day/obscura/releases/download/v0.2.9/obscura-"
+LEAN_CTX = "https://github.com/yvgude/lean-ctx/releases/download/v3.12.27/lean-ctx-"
+TOOLS = {
+    ("win32", "AMD64"): {
+        OBSCURA + "x86_64-windows.zip": "3f0b770e5eee4aa2f3de8c0fff871cab47f5ec3c315312f7659b420acc9554e9",
+        LEAN_CTX + "x86_64-pc-windows-msvc.zip": "30b0b6a127a94b02bee60ce804eb60bdeb10a64eb6a76f5fd9e6f84397706b84"},
+    ("linux", "x86_64"): {
+        OBSCURA + "x86_64-linux.tar.gz": "c96b3997f6a9993b113d3f680d4c0799583dace51bc6329803b34d9ec9c71b25",
+        LEAN_CTX + "x86_64-unknown-linux-musl.tar.gz": "987f83d315a227a73ea9252887ad0b41b523aaa4a8e5d8625c7cc41f541bb917"},
+    ("darwin", "arm64"): {
+        OBSCURA + "aarch64-macos.tar.gz": "4b3dbc9326c935954c6e7f7f119d5e0919b7e9c8647e713f415b87bd036813ca",
+        LEAN_CTX + "aarch64-apple-darwin.tar.gz": "800c4650b2942e8ca4b66abf353a228e5805121deb5b1d776d55c35dece561a9"},
 }
 
 
@@ -41,8 +50,7 @@ def packages():
     if not MAC:  # cu130, not the cu126 build the vendor suggests: RTX 50 GPUs need it
         uv(*install, "torch==2.14.1+cu130", "--index-url", "https://download.pytorch.org/whl/cu130")
     # The date pins every indirect dependency to what was tested.
-    window = "pywebview[pyside6]==6.2.1" if sys.platform == "linux" else "pywebview==6.2.1"
-    uv(*install, "fermion-research==0.3.25", window, "--exclude-newer", "2026-12-25T00:00:00Z")
+    uv(*install, "fermion-research==0.3.25", "--exclude-newer", "2026-12-25T00:00:00Z")
     if WINDOWS:  # about 1.3 GB the text engine never loads: speech packages, cuDNN, headers and link libraries
         uv("pip", "uninstall", "--python", str(PYTHON), "scipy", "transformers", "soundfile")
         torch = HERE / ".venv" / "Lib" / "site-packages" / "torch"
@@ -53,17 +61,27 @@ def packages():
             path.unlink()
 
 
-def browser():
-    name, digest = OBSCURA[sys.platform, platform.machine()]
-    with urllib.request.urlopen(OBSCURA_URL + name) as response:
-        data = response.read()
-    if hashlib.sha256(data).hexdigest() != digest:
-        sys.exit(f"{name} does not have the expected SHA-256; nothing was installed from it")
+def program():
+    source = (HERE / "Cargo.toml").exists() and shutil.which("cargo")
+    if PROGRAM.exists() and not source:  # it came with a release; one built from source may be older than the source
+        return
+    if not shutil.which("cargo"):
+        sys.exit("プログラム本体がありません。GitHub の Releases から、お使いのOS用のファイルをダウンロードしてください。")
+    subprocess.run(["cargo", "build", "--release", "--locked"], check=True, cwd=HERE)
+    shutil.copy2(HERE / "target" / "release" / PROGRAM.name, PROGRAM)
+
+
+def tools():
     target = HERE / "bin"
-    if name.endswith(".zip"):
-        zipfile.ZipFile(io.BytesIO(data)).extractall(target)
-    else:
-        tarfile.open(fileobj=io.BytesIO(data)).extractall(target, filter="data")
+    for url, digest in TOOLS[sys.platform, platform.machine()].items():
+        with urllib.request.urlopen(url) as response:
+            data = response.read()
+        if hashlib.sha256(data).hexdigest() != digest:
+            sys.exit(f"{url} does not have the expected SHA-256; nothing was installed from it")
+        if url.endswith(".zip"):
+            zipfile.ZipFile(io.BytesIO(data)).extractall(target)
+        else:
+            tarfile.open(fileobj=io.BytesIO(data)).extractall(target, filter="data")
 
 
 def set_app_id(shortcut):
@@ -86,21 +104,19 @@ def set_app_id(shortcut):
     ctypes.OleDLL("ole32").CoInitialize(None)
     ctypes.OleDLL("shell32").SHGetPropertyStoreFromParsingName(
         ctypes.c_wchar_p(shortcut), None, read_write, ctypes.byref(interface), ctypes.byref(store))
-    method(6, ctypes.byref(app_id), ctypes.byref(Value(string, text=desktop.APP_ID)))  # SetValue
+    method(6, ctypes.byref(app_id), ctypes.byref(Value(string, text=APP_ID)))  # SetValue
     method(7)  # Commit
     method(2)  # Release
 
 
 def launcher():
     """An icon to start the app. Returns where it is."""
-    app = HERE / "app.py"
     if WINDOWS:
         script = ("foreach($f in 'Desktop','Programs'){$p=[Environment]::GetFolderPath($f)+'\\'+$env:NAME+'.lnk';"
                   "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.TargetPath=$env:TARGET;"
-                  "$s.Arguments='\"'+$env:APP+'\"';$s.WorkingDirectory=$env:FOLDER;$s.IconLocation=$env:ICON;$s.Save();"
+                  "$s.Arguments='';$s.WorkingDirectory=$env:FOLDER;$s.IconLocation=$env:ICON;$s.Save();"
                   "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$p}")
-        env = {**os.environ, "NAME": desktop.TITLE, "TARGET": str(PYTHON.with_name("pythonw.exe")), "APP": str(app),
-               "FOLDER": str(HERE), "ICON": str(HERE / "docs" / "icon.ico")}
+        env = {**os.environ, "NAME": TITLE, "TARGET": str(PROGRAM), "FOLDER": str(HERE), "ICON": str(HERE / "docs" / "icon.ico")}
         made = subprocess.run(["powershell", "-NoProfile", "-Command", script], check=True, env=env, stdout=subprocess.PIPE)
         for path in made.stdout.decode("utf-8").splitlines():
             set_app_id(path)
@@ -116,21 +132,22 @@ def launcher():
             "CFBundleName": "花明かり", "CFBundleIdentifier": "io.github.yuimaruofbook.hanaakari", "CFBundleExecutable": "hanaakari",
             "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon", "NSHighResolutionCapable": True}))
         start = contents / "MacOS" / "hanaakari"
-        start.write_text(f"#!/bin/sh\nexec {shlex.quote(str(PYTHON))} {shlex.quote(str(app))}\n", "utf-8")
+        start.write_text(f"#!/bin/sh\nexec {shlex.quote(str(PROGRAM))}\n", "utf-8")
         start.chmod(0o755)
         return str(contents.parent)
     entry = Path.home() / ".local" / "share" / "applications" / "hanaakari.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
-    entry.write_text(f'[Desktop Entry]\nType=Application\nName=花明かり\nExec="{PYTHON}" "{app}"\nPath={HERE}\n'
+    entry.write_text(f'[Desktop Entry]\nType=Application\nName=花明かり\nExec="{PROGRAM}"\nPath={HERE}\n'
                      f'Icon={HERE / "docs" / "icon.png"}\nCategories=Utility;\n', "utf-8")
     return "アプリ一覧の「花明かり」"
 
 
 def main():
-    if (sys.platform, platform.machine()) not in OBSCURA:
+    if (sys.platform, platform.machine()) not in TOOLS:
         sys.exit("対応環境: Windows (x64) / Linux (x86_64) と NVIDIA GPU、または Apple シリコンの Mac です。")
+    program()
     packages()
-    browser()
+    tools()
     print(f"\nインストールが終わりました。{launcher()} から起動できます。")
 
 

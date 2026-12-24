@@ -1,0 +1,40 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  draft:  # once, before three systems at the same time attach their files to it
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "花明かり ${GITHUB_REF_NAME#v}" --notes ""
+  build:
+    needs: draft
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, name: windows-x64, program: hanaakari.exe }
+          - { os: macos-latest, name: macos-arm64, program: hanaakari }
+          - { os: ubuntu-24.04, name: linux-x64, program: hanaakari }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev
+      - run: cargo build --release --locked
+      - name: Pack and attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir hanaakari
+          cp -r target/release/${{ matrix.program }} engine.py gpu.py install.* AGENTS.md README.md LICENSE licenses docs hanaakari/
+          if [ "$RUNNER_OS" = Windows ]; then FILE=hanaakari-${{ matrix.name }}.zip; 7z a "$FILE" hanaakari; else FILE=hanaakari-${{ matrix.name }}.tar.gz; tar -czf "$FILE" hanaakari; fi
+          gh release upload "$GITHUB_REF_NAME" "$FILE" --clobber
