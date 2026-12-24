@@ -30,30 +30,31 @@ WEIGHTS = [ROOT / "models" / name for name in (
     ("neutrino-2-mac.weights", "neutrino-2-draft-mac-v4.weights") if MAC else ("neutrino-2-server.weights",))]
 IDLE_SECONDS = int(os.environ.get("HANAAKARI_IDLE_SECONDS", "300"))
 
-# Context sizes the user can pick. "gpu" is the GPU memory in use during a chat, in GB, measured on an RTX 5060 Ti.
+# Context sizes the user can pick. GPU memory in GB, measured on an RTX 5060 Ti: "gpu" during a chat, "peak" while
+# reading a text that fills the context.
 SIZES = {
-    "32K": {"tokens": 32768, "gpu": 7.6},
-    "64K": {"tokens": 65536, "gpu": 7.9},
-    "96K": {"tokens": 98304, "gpu": 10.6},
-    "131K": {"tokens": 131072, "gpu": 11.6},
+    "32K": {"tokens": 32768, "gpu": 6.8, "peak": 7.6},
+    "64K": {"tokens": 65536, "gpu": 7.1, "peak": 8.3},
+    "96K": {"tokens": 98304, "gpu": 7.3, "peak": 9.3},
+    "131K": {"tokens": 131072, "gpu": 7.6, "peak": 9.5},
 }
 if MAC:  # not measured there; the vendor states 6.3 GB of RAM in total for 131K
     SIZES = {name: {"tokens": size["tokens"]} for name, size in SIZES.items()}
-
-
-def engine_options(tokens):
-    if MAC:
-        return ["--kv", "auto"]
-    # NVIDIA. The 4-bit cache saves memory and is as fast up to 57K tokens, but an 84K prompt did not finish in minutes.
-    # No draft head: measured on an RTX 5060 Ti, it slowed Japanese by 25% and took 1.3 GB more.
-    return ["--kv", "balanced" if tokens <= 65536 else "fp16", "--no-spec"]
+# NVIDIA: the 4-bit cache takes a quarter of the memory at the same speed (gpu.py makes it work above 60K tokens).
+# No draft head: measured on an RTX 5060 Ti, it slowed Japanese by 25% and took 1.3 GB more.
+ENGINE_OPTIONS = ["--kv", "auto"] if MAC else ["--kv", "balanced", "--no-spec"]
 
 
 def run_server(parent_pid, port, size):
     """Child process: serve the model; exit when the window process ends or nothing was generated for IDLE_SECONDS."""
     parent_runs = desktop.parent_check(int(parent_pid))
 
+    from fermion._neutrino2 import runtime
     from fermion._neutrino2.runtime import ColliderRuntime
+    limits = None
+    if not MAC:
+        import gpu
+        limits = gpu.Limits(runtime, SIZES[size]["tokens"])
     generate = ColliderRuntime.generate_stream
     active = set()
     last_used = None  # the idle clock starts when the model is loaded
@@ -65,6 +66,8 @@ def run_server(parent_pid, port, size):
         try:
             yield from generate(*args, **kwargs)
         finally:
+            if limits:
+                limits.rest()
             last_used = time.monotonic()
             active.discard(token)
 
@@ -74,6 +77,8 @@ def run_server(parent_pid, port, size):
     def tracked_init(*args, **kwargs):
         nonlocal last_used
         init(*args, **kwargs)
+        if limits:
+            limits.loaded(args[0].engine)
         last_used = time.monotonic()
 
     ColliderRuntime.__init__ = tracked_init
@@ -81,7 +86,8 @@ def run_server(parent_pid, port, size):
     def watch():
         while parent_runs():
             time.sleep(1)
-            if last_used and not active and time.monotonic() - last_used > IDLE_SECONDS:
+            idle = time.monotonic() - last_used if last_used and not active else 0
+            if idle > IDLE_SECONDS or idle > 10 and limits and limits.wanted_by_others():
                 break
         os._exit(0)
 
@@ -90,7 +96,7 @@ def run_server(parent_pid, port, size):
 
     # No draft head: measured here, it slowed Japanese by 25% and took 1.3 GB more.
     sys.argv = ["fermion", "serve", "neutrino-2", "--host", "127.0.0.1", "--port", port,
-                "--parallel", "1", "--ctx", str(SIZES[size]["tokens"]), *engine_options(SIZES[size]["tokens"])]
+                "--parallel", "1", "--ctx", str(SIZES[size]["tokens"]), *ENGINE_OPTIONS]
     main()
 
 
@@ -110,6 +116,7 @@ def pick_port(preferred):
 def start_server(port, size):
     STATE.mkdir(exist_ok=True)
     env = {**os.environ, "FERMION_HOME": str(ROOT), "PYTHONUTF8": "1",
+           "CUBLAS_WORKSPACE_CONFIG": ":16:8",  # its smallest buffer: 50 to 90 MB less on the GPU, same speed
            "OMP_NUM_THREADS": "4"}  # by default loading takes every core, for only a few seconds less
     # Normal priority: with a lower one, loading took over 2 minutes whenever another program kept the CPU busy.
     if all(w.exists() for w in WEIGHTS):
@@ -220,6 +227,12 @@ class Api:
                 return ""
         tail = "\n".join(LOG.read_text("utf-8", "replace").splitlines()[-8:])
         return "モデルを読み込めませんでした。GPUを使っている他のソフトを終了して、もう一度送信してください。\n" + tail
+
+    def release(self):
+        """Unload the model now."""
+        with self._lock:
+            if self._proc:
+                stop_server(self._proc, self._port)
 
     def list_chats(self):
         # shortcut: reads every chat to get its title, add an index if thousands of chats make this slow

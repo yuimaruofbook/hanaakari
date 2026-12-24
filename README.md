@@ -20,7 +20,7 @@ Fermion Research とは無関係の、非公式のアプリです。
 - **長い文章を読む**: 最大131Kトークン（日本語で約10万文字）まで。長さはスライダーで変えられます。
 - **Webで調べる**: 検索してページを読み、出典のURLを付けて答えます。いつでもオフにできます。
 - **回答を見直す**: 「ループ」を2以上にすると、回答をもう一度検討し、間違いのある箇所だけを直します。
-- **使わないときは軽い**: 入力を始めるとモデルを読み込み、5分使わないとGPUメモリを解放します。
+- **GPUメモリをできるだけ使わない**: 会話中で約6.8GB。何度会話しても増えません。5分使わないか、他のソフトがGPUを必要とすると自動で解放し、ボタンですぐに空けることもできます。
 - **他のアプリから使う**: OpenAI互換のAPIとしても使えます（モデルの読み込み中のみ）。
 
 | 桜 | 夜桜 |
@@ -31,7 +31,7 @@ Fermion Research とは無関係の、非公式のアプリです。
 
 | OS | 必要なもの | 確認の状況 |
 |---|---|---|
-| Windows 10 / 11 (x64) | NVIDIA GPU（RTX 20シリーズ以降、メモリ12GB以上を推奨） | RTX 5060 Ti 16GB で、モデルを含む全機能を確認 |
+| Windows 10 / 11 (x64) | NVIDIA GPU（RTX 20シリーズ以降、メモリ8GB以上。長い文章には10GB以上） | RTX 5060 Ti 16GB で、モデルを含む全機能を確認 |
 | Linux (x86_64) | 同上 | インストール、画面、ファイル操作を自動テストで確認。**モデルを動かした確認はまだ** |
 | macOS 26 以降 | Apple シリコン、メモリ16GB以上 | 同上。仮想マシンではモデルを読み込めませんでした。**実機は未確認** |
 
@@ -41,9 +41,10 @@ GPUメモリの使用量（RTX 5060 Ti での実測）:
 
 | 文脈の長さ | 32K | 64K | 96K | 131K |
 |---|---|---|---|---|
-| GPUメモリ | 約7.6GB | 約7.9GB | 約10.6GB | 約11.6GB |
+| 会話中 | 約6.8GB | 約7.1GB | 約7.3GB | 約7.6GB |
+| 上限近くの長文を読む間 | 約7.6GB | 約8.3GB | 約9.3GB | 約9.5GB |
 
-初期設定の「自動」では、普段は64K、長い文章のときだけ131Kを使います。
+初期設定の「自動」では、会話の長さに合わせて32Kから必要な分だけ広げます。広げるときは、モデルの読み込み直しに約30秒かかります。
 
 ## インストール
 
@@ -93,6 +94,7 @@ AIへの指示は [`AGENTS.md`](AGENTS.md) に書いてあります。編集す�
 |---|---|
 | `app.py` | ウィンドウ、会話の保存、モデルの起動と停止 |
 | `desktop.py` | OSごとに違う処理 |
+| `gpu.py` | エンジンのGPUメモリの使用量を、必要な分だけに抑えます |
 | `app.js` / `ui.py` / `theme.css` | 画面。`fermion-research` に付属の画面を、起動時に作り替えます |
 | `files.py` / `browser.py` | AIが使う、ファイルとWebの道具 |
 | `loops.py` | 回答の見直し |
@@ -124,9 +126,9 @@ Hanaakari (花明かり, "the glow of cherry blossoms at night") is an unofficia
 
 - Pick a folder and let the model read and edit its files. Every change is shown as a diff and needs your approval.
 - Context of up to 131K tokens, optional web search, and a review loop that corrects only the wrong parts of an answer.
-- The model loads when you start typing and frees the GPU after five idle minutes.
+- Uses about 6.8 GB of GPU memory during a chat. The model loads when you start typing, and frees the GPU after five idle minutes or when another program needs it.
 
-**Requirements:** Windows 10/11 or Linux (x86_64) with an NVIDIA GPU (RTX 20 or newer, 12 GB recommended), or a Mac with Apple silicon, macOS 26 or later and 16 GB of memory. The model has been run on Windows only. On Linux and macOS, automated tests cover the window and the file tools, but not the model.
+**Requirements:** Windows 10/11 or Linux (x86_64) with an NVIDIA GPU (RTX 20 or newer, 8 GB or more, 10 GB for the longest texts), or a Mac with Apple silicon, macOS 26 or later and 16 GB of memory. The model has been run on Windows only. On Linux and macOS, automated tests cover the window and the file tools, but not the model.
 
 **Install:** get [uv](https://docs.astral.sh/uv/getting-started/installation/), download the [latest source](https://github.com/yuimaruofbook/hanaakari/releases/latest), then run `install.cmd` (Windows) or `sh install.sh` (macOS, Linux).
 

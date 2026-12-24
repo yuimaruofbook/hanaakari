@@ -62,7 +62,7 @@ PATCHES = [
     ('Connecting...', '休止中'),
     ('ramText.textContent = "Offline"', 'awake = false; ramText.textContent = waking ? "読み込み中…" : "休止中"'),
     ('title="Memory in use"', 'title="使用中のGPUメモリ"'),
-    ('GPU memory in use on ${d.gpu_name}', '使用中のGPUメモリ (${d.gpu_name})'),
+    ('GPU memory in use on ${d.gpu_name}', '使用中のGPUメモリ（${d.gpu_name}、他のソフトの分も含む）'),
     ('26.4B reasoning model running locally on ${d.gpu_name}', '${d.gpu_name} で動作中'),
     ('26.4B reasoning model running locally in 4.80 GB<', 'このPCだけで動くAIです。入力を始めるとモデルを読み込みます。<'),
     ('Compressed KV cache and context fill', 'コンテキストの使用量'),
@@ -134,6 +134,7 @@ PATCHES = [
           <p id="ctxHelp"></p>
           <div class="ctx-meter"><span id="ctxFill"></span></div>
           <p id="ctxUse"></p>
+          <button class="btn" id="releaseBtn" type="button" title="モデルを終了します。次の送信で読み込み直します">GPUメモリを今すぐ空ける</button>
         </div>
         <span class="grow"></span>
       <button class="send-btn\""""),

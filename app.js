@@ -4,7 +4,8 @@ const MAX_LOOKUPS = 5;       // web rounds per question; the model otherwise kee
 const MAX_ROUNDS = 30;       // rounds with file work
 const SLOW_TOKENS = 15000;   // from here on, reading takes long enough to say so
 const SIZES = {{SIZES}};     // see app.py
-const NORMAL = "64K", LARGE = "131K";  // what "automatic" switches between
+const AUTOMATIC = ["32K", "64K", "131K"];  // "automatic" takes the smallest that fits; each step up is a reload
+const LARGE = AUTOMATIC.at(-1);
 const FILE_CHANGES = ["edit_file", "write_file", "move_file", "delete_file"];
 const FILE_TOOLS = ["list_files", "search_files", "read_file", ...FILE_CHANGES];
 const ATTACHED = /<attached_file name="([^"]*)">\n[\s\S]*?\n<\/attached_file>\s*/g;
@@ -45,8 +46,10 @@ const budgetOf = (size) => SIZES[size].tokens * 0.78;  // the rest is room for t
 const fixedSize = () => sizeNames[ctxSlider.value - 1];  // undefined when automatic
 function sizeFor(tokens) {
   if (fixedSize()) return fixedSize();
-  if (awake && loadedSize === LARGE) return LARGE;  // going back would cost a reload
-  return tokens > budgetOf(NORMAL) ? LARGE : NORMAL;
+  if (awake && loadedSize && budgetOf(loadedSize) >= tokens) return loadedSize;  // a change would cost a reload
+  // Work in a folder soon needs more than the smallest size.
+  const sizes = localStorage.getItem("folder") ? AUTOMATIC.slice(1) : AUTOMATIC;
+  return sizes.find((s) => budgetOf(s) >= tokens) || LARGE;
 }
 const memory = (size, before, after) => SIZES[size].gpu ? `${before}約${SIZES[size].gpu}GB${after}` : "";
 function showSize() {
@@ -56,9 +59,10 @@ function showSize() {
   document.getElementById("ctxValue").textContent = size ? `${SIZES[size].tokens.toLocaleString()} トークン` : "自動（おすすめ）";
   ctxSlider.setAttribute("aria-valuetext", size || "自動");
   document.getElementById("ctxHelp").textContent = (size
-    ? `${memory(size, "GPUメモリ ", "。")}日本語でおよそ${Math.round(budgetOf(size) / 10000)}万文字まで扱えます。`
-    : `普段は${NORMAL}${memory(NORMAL, "（", "）")}、長い文章のときだけ${LARGE}${memory(LARGE, "（", "）")}に切り替えます。`)
+    ? `${memory(size, "GPUメモリ ", "。")}${SIZES[size].peak ? `長い文章を読む間は最大約${SIZES[size].peak}GB。` : ""}日本語でおよそ${Math.round(budgetOf(size) / 10000)}万文字まで扱えます。`
+    : `会話の長さに合わせて、${AUTOMATIC[0]}${memory(AUTOMATIC[0], "（", "）")}から${LARGE}${memory(LARGE, "（", "）")}まで自動で広げます。`)
     + (awake && size && size !== loadedSize ? " 次の送信で読み込み直します（約30秒）。" : "");
+  document.getElementById("releaseBtn").disabled = !awake || generating;
   document.getElementById("ctxFill").style.width = `${Math.min(100, 100 * used / limit)}%`;
   document.getElementById("ctxUse").textContent = `この会話: 約${used.toLocaleString()} / ${limit.toLocaleString()} トークン`;
 }
@@ -320,14 +324,14 @@ function fitContext(overhead) {
 }
 
 /* Loops 2..k over the finished answer (see loops.py). Each loop sees only the latest answer, not earlier loops, so the
-   shared prefix stays cached and the context does not grow with k. A failed or stopped loop keeps the answer so far. */
+   context does not grow with k. A failed or stopped loop keeps the answer so far. */
 async function refine(ui, state, request, base, signal) {
   const k = Number(loopSelect.value), py = await api, size = tokensOf(base.messages);
   // Without thinking the model copies its answer instead of checking it. But another effort changes the start of the
   // prompt, so a long text would be read again: there it stays as it is.
   const effort = base.reasoning_effort === "none" && size <= SLOW_TOKENS ? "low" : base.reasoning_effort;
   for (let i = 2; i <= k; i++) {
-    const note = addNote(ui, `ループ ${i}/${k}: 見直し中…` + (size > budgetOf(NORMAL) ? "（長文のため、全文を読み直します）" : ""));
+    const note = addNote(ui, `ループ ${i}/${k}: 見直し中…`);
     try {
       const resp = await complete({ ...base, messages: [...base.messages, { role: "assistant", content: state },
         { role: "user", content: await py.loop_condition(request, i, k) }],
@@ -561,6 +565,12 @@ document.getElementById("ctxTicks").replaceChildren(...["自動", ...sizeNames].
   return el;
 }));
 document.getElementById("ctxPop").addEventListener("toggle", showSize);
+document.getElementById("releaseBtn").addEventListener("click", async () => {
+  if (generating) return;
+  await (await api).release();
+  await refreshStatus();
+  showSize();
+});
 showSize();
 
 function matchCaption() {
