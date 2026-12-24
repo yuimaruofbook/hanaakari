@@ -1,4 +1,5 @@
 """Checks without a window or a model. Run it with the Python in .venv."""
+import socket
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,14 @@ import browser
 import files
 import loops
 import ui
+
+with socket.create_server(("127.0.0.1", 0)) as server:
+    used = server.getsockname()[1]
+    assert app.pick_port(used) != used
+    client = socket.create_connection(("127.0.0.1", used))
+    server.accept()[0].close()  # closed by the server first: the port lingers
+    client.close()
+assert app.pick_port(used) == used
 
 page = ui.render(8000, app.SIZES, "loading")  # raises if a patch no longer matches the bundled page
 assert "{{" not in page and "http://127.0.0.1:8000" in page

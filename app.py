@@ -97,6 +97,8 @@ def run_server(parent_pid, port, size):
 def pick_port(preferred):
     for port in (preferred, 0):
         with socket.socket() as s:
+            if not desktop.WINDOWS:  # a port closed a moment ago still counts as taken there; on Windows this would steal it
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", port))
                 return s.getsockname()[1]
