@@ -58,7 +58,13 @@ GPUメモリの使用量（RTX 5060 Ti での実測）:
 
 最初にメッセージを送るとき、モデル（約4.8GB）を自動でダウンロードします。フォルダを移動したときは、インストーラーをもう一度実行してください。
 
-Linux で画面が開かないときは、Qt に必要なライブラリを入れてください（Ubuntu の例: `sudo apt install libegl1 libxcb-cursor0 libxkbcommon-x11-0 libnss3 libasound2t64 fonts-noto-cjk`）。
+Linux で画面が開かないときは、Qt に必要なライブラリを入れてください。Ubuntu 24.04 では次のとおりです。
+
+```sh
+sudo apt install libegl1 libnss3 libasound2t64 libxkbcommon-x11-0 libxkbfile1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 fonts-noto-cjk
+```
+
+macOS で「ローカルネットワーク上のデバイスを検出」の確認が出ることがあります。許可しなくても使えます。
 
 ## 使い方
 

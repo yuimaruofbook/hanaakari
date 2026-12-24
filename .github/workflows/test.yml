@@ -26,7 +26,7 @@ jobs:
           enable-cache: false
       - name: Libraries for the window
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libegl1 libxcb-cursor0 libxkbcommon-x11-0 libnss3 libasound2t64 fonts-noto-cjk
+        run: sudo apt-get update && sudo apt-get install -y xvfb imagemagick libegl1 libnss3 libasound2t64 libxkbcommon-x11-0 libxkbfile1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 fonts-noto-cjk
       - name: Install
         run: |
           if [ "$RUNNER_OS" = Windows ]; then cmd //c "install.cmd < nul"; else sh install.sh; fi

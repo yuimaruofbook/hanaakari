@@ -5,6 +5,8 @@ import subprocess
 import sys
 
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
+if sys.platform == "linux":
+    os.environ.setdefault("PYWEBVIEW_GUI", "qt")  # what install.py sets up; pywebview would try GTK first
 NO_CONSOLE = {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
 
 
