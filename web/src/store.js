@@ -23,6 +23,7 @@ export const app = {
   context: saved("context", ""),
   temperature: saved("temperature", "0.6"),
   theme: saved("collider-theme", "light"),
+  lang: saved("lang", "en")
 };
 
 const listeners = new Set();

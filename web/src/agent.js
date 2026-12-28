@@ -2,6 +2,7 @@
 import { AUTOMATIC, LARGE, SLOW_TOKENS, api, budgetOf, complete, orAbort, refreshStatus, sizeFor, tokensIn, tokensOf } from "./model.js";
 import { addStep, app, newTurn, set, setStatus, show } from "./store.js";
 import { saveChat } from "./chats.js";
+import { t } from "./i18n.js";
 
 const MAX_ROUNDS = { ask: 40, auto: 100 };
 const MAX_LOOKUPS = { ask: 6, auto: 12 };  // rounds on the web per request; the model otherwise keeps searching
@@ -18,7 +19,6 @@ const NUDGES = {
     + "long, write a shorter first version of the file and add the rest with edit_file.",
   report: "Now tell the user in their language, briefly, what you did and how it works.",
 };
-const LAST_ROUND = "これ以上ツールは使えません。ここまでに分かったこと、できたことだけで、最初の依頼に答えてください。";
 const SUMMARIZE = "The conversation gets too long and will be replaced by your summary. Write everything you need to go on from "
   + "the summary alone, in at most 600 words: what the user wants (their words), decisions, each file with what is in it and "
   + "what you changed, facts you found with their URLs, what is done and what is still to do. Do not call tools and do not "
@@ -29,8 +29,17 @@ const checkPrompt = (request) => `Before you finish, compare your work with the 
   + "describe the finished result as a whole, without mentioning this check. If everything is done, reply only DONE (only to this check).";
 
 /* ---- What the screen shows ---- */
-const TOOL_NAMES = { web_search: "検索", open_page: "閲覧", list_files: "一覧", search_files: "ファイル内検索", read_file: "読み取り",
-  edit_file: "編集", write_file: "書き込み", move_file: "移動", delete_file: "削除" };
+const TOOL_KEYS = {
+  web_search: "key_002",
+  open_page: "key_003",
+  list_files: "key_004",
+  search_files: "key_005",
+  read_file: "key_006",
+  edit_file: "key_007",
+  write_file: "key_008",
+  move_file: "key_009",
+  delete_file: "key_010",
+};
 function parseArgs(call) {
   const args = call.function.arguments;
   if (typeof args !== "string") return args || {};
@@ -39,22 +48,27 @@ function parseArgs(call) {
 /* `result` is missing while the tool runs. */
 export function stepOf(call, result) {
   const args = parseArgs(call), name = call.function.name, file = args.file ?? args.path;  // path: chats of older versions
-  const target = { web_search: args.query, open_page: args.url, list_files: args.pattern || "すべてのファイル", search_files: args.text,
-    move_file: `${file} → ${args.to ?? args.new_path}` }[name] ?? file;
-  const problem = !result ? "" : result === DECLINED ? "許可しませんでした" : result.startsWith("Error") ? "やり直します"
-    : FILE_CHANGES.includes(name) && result.includes("syntax error") ? "構文エラーがあったので直します" : "";
-  return { name: TOOL_NAMES[name] || name, target: String(target ?? ""), problem, state: problem ? "error" : result === undefined ? "running" : "complete" };
+  const target = {
+    web_search: args.query,
+    open_page: args.url,
+    list_files: args.pattern || t("key_011"),
+    search_files: args.text,
+    move_file: `${file} → ${args.to ?? args.new_path}`,
+  }[name] ?? file;
+  const problem = !result ? "" : result === DECLINED ? t("key_140") : result.startsWith("Error") ? t("key_141")
+    : FILE_CHANGES.includes(name) && result.includes("syntax error") ? t("key_012") : "";
+  return { name: TOOL_KEYS[name] ? t(TOOL_KEYS[name]) : name, target: String(target ?? ""), problem, state: problem ? "error" : result === undefined ? "running" : "complete" };
 }
 /* The tool call as far as it has been written: which file, how much, and its last lines. Whole files take minutes. */
 function showWriting(call) {
   const name = /"name"\s*:\s*"(\w+)"/.exec(call)?.[1], file = /"(?:file|path)"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(call)?.[1];
-  if (!["write_file", "edit_file"].includes(name)) { setStatus("次の手順を準備しています"); return; }
+  if (!["write_file", "edit_file"].includes(name)) { setStatus(t("key_013")); return; }
   const tail = call.slice(-1200).replace(/\\(n|t|"|\\)/g, (_, c) => ({ n: "\n", t: "  " })[c] || c).split("\n").slice(-7).join("\n");
-  setStatus(`${file || "ファイル"} を書いています（${call.length.toLocaleString()}文字）`, tail, "writing");
+  setStatus(t("key_014", file || t("key_142"), call.length), tail, "writing");
 }
 /* Shows a card and waits for the user's answer: "yes", "all" or "no". */
 async function ask(title, diff, canAllowAll, signal) {
-  setStatus("許可を待っています");
+  setStatus(t("key_015"));
   try {
     return await orAbort(new Promise((answer) => show({ approval: { title, diff, canAllowAll, answer } })), signal);
   } finally { show({ approval: undefined }); }
@@ -82,7 +96,7 @@ async function runTool(call, step, signal) {
     }
   } else if (name === "open_page" && mayLeak(String(args.url))) {
     if (auto) return "Error: this address was in no message and no search result, so it was not opened. Find pages with web_search.";
-    if (await ask("このページを開きますか？（ファイルの内容が送られないか、URLを確認してください）", String(args.url), false, signal) === "no") return DECLINED;
+    if (await ask(t("key_016"), String(args.url), false, signal) === "no") return DECLINED;
   }
   const { name: label, target } = stepOf(call);
   setStatus(`${label}: ${target}`);
@@ -124,13 +138,12 @@ function fitContext(overhead, end) {
     return short;
   });
 }
-export const SUMMARIZED = "会話が長くなったので、ここまでを要約しました";
 async function compact(ctx, overhead, request, signal, force) {
   if (!force && overhead + tokensOf(modelView()) < 0.8 * workLimit()) return;
   const fresh = turnStart() === app.messages.length - 1;  // the request is new: it stays as it is, only what came before goes
   const end = fresh ? app.messages.length - 1 : app.messages.length, old = modelView(end);
   if (old.length < 3) return;
-  setStatus("会話が長くなったので、ここまでを要約しています");
+  setStatus(t("key_018"));
   let summary = "";
   for (const tool_choice of ctx.tools.length ? ["auto", "none"] : [undefined]) {  // "none" would read everything again
     const resp = await complete({ messages: [{ role: "system", content: ctx.system }, ...fitContext(overhead, end), { role: "user", content: SUMMARIZE }],
@@ -141,7 +154,7 @@ async function compact(ctx, overhead, request, signal, force) {
   if (!summary) return;
   if (!fresh) summary += `\n\nThe request you are working on:\n${request}\n\nGo on with the next step.`;
   app.messages.splice(end, 0, { role: "summary", content: summary });
-  addStep({ note: `${SUMMARIZED}（約${Math.round(tokensOf(old)).toLocaleString()} → ${Math.round(tokensIn(summary)).toLocaleString()}トークン）` });
+  addStep({ note: t("key_019", tokensOf(old), tokensIn(summary)) });
 }
 
 /* What the user wants: the new message, with the earlier ones it goes on from after a stop ("continue"). */
@@ -158,9 +171,9 @@ function currentRequest(text) {
 /* Shows it while it arrives; `turn` collects what was received even if it is aborted. */
 async function streamReply(body, turn, signal, before, quiet) {
   const size = tokensOf(body.messages);
-  setStatus(!app.awake ? app.config.loading : sizeFor(size) !== app.loadedSize ? "文脈の長さを変えて読み込み直しています（約30秒）" : quiet ? "やり残しがないか確認しています" : "読んでいます");
+  setStatus(!app.awake ? app.config.loading : sizeFor(size) !== app.loadedSize ? t("key_020") : quiet ? t("key_021") : t("key_022"));
   const resp = await complete({ ...body, stream: true }, signal);
-  if (!quiet) setStatus(size > SLOW_TOKENS ? "長い内容を読んでいます" : "読んでいます");
+  if (!quiet) setStatus(size > SLOW_TOKENS ? t("key_023") : t("key_022"));
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
   let buf = "", lastPaint = 0;
@@ -190,11 +203,11 @@ async function streamReply(body, turn, signal, before, quiet) {
     if (turn.think) show({ thoughts: turn.think });
     if (turn.writing) showWriting(turn.writing);
     else if (!quiet) {
-      setStatus(turn.text ? "答えを書いています" : turn.think ? "考えています" : "読んでいます");
+      setStatus(turn.text ? t("key_024") : turn.think ? t("key_025") : t("key_022"));
       if (turn.text) show({ answer: before + turn.text });
     }
   }
-  if (!turn.finish) throw new Error("モデルからの返事が途切れました");
+  if (!turn.finish) throw new Error(t("key_026"));
 }
 
 /* Loops 2..k over the finished answer (see src/loops.rs). Each loop sees only the latest answer, not earlier loops, so the
@@ -205,20 +218,20 @@ async function refine(state, request, base, signal) {
   // prompt, so a long text would be read again: there it stays as it is.
   const effort = base.reasoning_effort === "none" && size <= SLOW_TOKENS ? "low" : base.reasoning_effort;
   for (let i = 2; i <= k; i++) {
-    const note = addStep({ note: `ループ ${i}/${k}: 見直し中…` });
-    setStatus("答えを見直しています");
+    const note = addStep({ note: t("key_027", i, k) });
+    setStatus(t("key_028"));
     try {
       const resp = await complete({ ...base, messages: [...base.messages, { role: "assistant", content: state },
         { role: "user", content: await api.loop_condition(request, i, k) }],
         reasoning_effort: effort }, signal);
       const reply = (await resp.json()).choices[0].message.content || "";
       const [next, applied] = await api.loop_update(state, reply, i, k);
-      note({ note: `ループ ${i}/${k}: ${applied ? `${applied}か所を修正` : "修正なし（確定）"}` });
+      note({ note: t("key_029", i, k, applied) });
       if (!applied) break;
       state = next;
       show({ answer: state });
     } catch (err) {
-      note({ note: `ループ ${i}/${k}: ${err.name === "AbortError" ? "停止しました" : `見直せませんでした（${err.message || err}）`}` });
+      note({ note: t("key_030", i, k, err.name === "AbortError", err.message || err) });
       break;
     }
   }
@@ -246,7 +259,7 @@ async function work(request, signal, state) {
     force = false;
     const turn = state.turn = newReply();
     const base = {
-      messages: [{ role: "system", content: ctx.system }, ...fitContext(overhead), ...(last ? [{ role: "user", content: LAST_ROUND }] : [])],
+      messages: [{ role: "system", content: ctx.system }, ...fitContext(overhead), ...(last ? [{ role: "user", content: t("key_001") }] : [])],
       ...(ctx.tools.length ? { tools: ctx.tools, tool_choice: last ? "none" : "auto" } : {}),
       reasoning_effort: app.effort, temperature: Number(app.temperature), max_tokens: 16384,
     };
@@ -256,7 +269,7 @@ async function work(request, signal, state) {
     } catch (err) {
       if (err.name === "AbortError" || ++failures > 2) throw err;
       force = !!err.tooLong;
-      addStep({ note: `うまくいかなかったので、やり直します（${err.message || err}）` });
+      addStep({ note: t("key_031", err.message || err) });
       if (failures === 2) await api.release();  // a fresh start of the model
       set({ awake: failures === 1 && app.awake });
       await orAbort(new Promise((r) => setTimeout(r, 1000)), signal);
@@ -299,7 +312,7 @@ async function work(request, signal, state) {
       continue;
     }
     if (problem === "broken") turn.text = "";
-    if (done) turn.text = "終わりました。";
+    if (done) turn.text = t("key_032");
     const joined = pieces();
     turn.text = joined.text + turn.text;
     messages.length = joined.start;
@@ -349,7 +362,7 @@ export async function sendMessage(text) {
     turn = done.turn;
     show({ thoughts: state.thoughts.join("\n\n"), answer: turn.text });
     if (turn.text) turn.text = await refine(turn.text, text, done.base, signal);
-    else error = "回答が得られませんでした。質問を具体的にして、もう一度お試しください。";
+    else error = t("key_033");
   } catch (err) {
     stopped = err.name === "AbortError";
     if (!stopped) error = err.message || String(err);
@@ -364,14 +377,14 @@ export async function sendMessage(text) {
     while (messages.at(-1).auto) messages.length -= checking || messages.at(-2).cut ? 2 : 1;
     if (turn.calls.length || turn.writing) turn.text = "";  // it only introduced the call
     if (!turn.text && messages.length > turnStart() + 1) {
-      turn.text = `（${stopped ? "停止しました" : "途中で止まりました"}。「続けて」と送ると、続きから再開します）`;
+      turn.text = t("key_034", stopped);
     }
   }
   api.close_browser();
   show(({ steps }) => ({
     live: false, status: undefined, error, stats: turn.stats, thoughts: state.thoughts.join("\n\n"),
-    answer: turn.text || (error ? "" : "（停止しました）"),
-    steps: steps.map((s) => s.state === "running" ? { ...s, state: "error", problem: "停止しました" } : s),
+    answer: turn.text || (error ? "" : t("key_143")),
+    steps: steps.map((s) => s.state === "running" ? { ...s, state: "error", problem: t("key_035") } : s),
   }));
   if (turn.text) {
     messages.push(replyOf(turn, stopped || error ? { stopped: true } : {}));

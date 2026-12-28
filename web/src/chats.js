@@ -1,5 +1,6 @@
 // The saved chats, attached files, the working folder, and the diagnosis of an answer.
-import { SUMMARIZED, begin, end, stepOf, stop, turnStart } from "./agent.js";
+import { begin, end, stepOf, stop, turnStart } from "./agent.js";
+import { t } from "./i18n.js";
 import { api, complete, wakeEarly } from "./model.js";
 import { app, newTurn, set, setting, show } from "./store.js";
 
@@ -19,7 +20,7 @@ export function saveChat() {
       await api.save_chat(chatId, messages);
       await refreshHistory();
     } catch (err) {
-      set({ problem: `会話を保存できませんでした: ${err.message || err}` });
+      set({ problem: t("key_036", err.message || err) });
     }
   });
 }
@@ -49,7 +50,7 @@ function turnsOf(messages) {
       turns.push(newTurn(m.content.replace(ATTACHED, ""), names));
     }
     const turn = turns.at(-1);
-    if (m.role === "summary") turn.steps.push({ note: SUMMARIZED, key: turn.steps.length });
+    if (m.role === "summary") turn.steps.push({ note: t("key_017"), key: turn.steps.length });
     if (m.role !== "assistant") continue;
     if (m.reasoning_content) turn.thoughts += (turn.thoughts && "\n\n") + m.reasoning_content;
     for (const call of m.tool_calls || []) {
@@ -63,14 +64,14 @@ function turnsOf(messages) {
 
 /* ---- Attached files ---- */
 async function readText(file) {
-  if (file.size > 2_000_000) throw new Error("2MBを超えています");
-  const bytes = await file.arrayBuffer().catch(() => { throw new Error("読み込めません。フォルダは「フォルダを選ぶ」から指定してください"); });
+  if (file.size > 2_000_000) throw new Error(t("key_037"));
+  const bytes = await file.arrayBuffer().catch(() => { throw new Error(t("key_038")); });
   if (!new Uint8Array(bytes).includes(0)) {
     for (const encoding of ["utf-8", "shift_jis"]) {
       try { return new TextDecoder(encoding, { fatal: true }).decode(bytes); } catch { /* the next one */ }
     }
   }
-  throw new Error("テキスト形式ではありません（PDF・Word・画像は読めません）");
+  throw new Error(t("key_039"));
 }
 export async function attach(files) {
   const read = [], problems = [];
@@ -96,7 +97,7 @@ export async function useFolder(path) {
 }
 
 /* ---- Prompt diagnosis: the judge of NousResearch/hermes-agent-self-evolution (evolution/core/fitness.py), report only ---- */
-const JUDGE_PROMPT = `Evaluate an agent's response against an expected-behavior rubric.
+const judgePrompt = () => `Evaluate an agent's response against an expected-behavior rubric.
 
 Score the response on three dimensions (0.0 to 1.0 each):
 1. correctness: Did the response correctly address the task?
@@ -105,7 +106,7 @@ Score the response on three dimensions (0.0 to 1.0 each):
 
 Then give specific, actionable feedback: what the response got wrong or missed relative to the rubric, phrased so the agent's instructions could be revised to fix it. Judge the response only against the task and rubric. tool_results is what the agent really looked up before answering: facts found there are verified.
 
-Return only JSON: {"correctness": 0.0, "procedure_following": 0.0, "conciseness": 0.0, "feedback": "..."}. Write feedback in Japanese.`;
+Return only JSON: {"correctness": 0.0, "procedure_following": 0.0, "conciseness": 0.0, "feedback": "..."}. Write feedback in ${t("key_144")}.`;
 
 /* Judges the last answer. */
 export async function diagnose() {
@@ -120,16 +121,16 @@ export async function diagnose() {
   try {
     const rubric = await api.instructions();
     const resp = await complete({
-      messages: [{ role: "system", content: JUDGE_PROMPT }, { role: "user", content:
+      messages: [{ role: "system", content: judgePrompt() }, { role: "user", content:
         `<task_input>\n${clip(task.content)}\n</task_input>\n\n<expected_behavior>\n${rubric}\n</expected_behavior>\n\n<tool_results>\n${evidence || "none"}\n</tool_results>\n\n<agent_output>\n${answer.content}\n</agent_output>` }],
       response_format: { type: "json_object" }, reasoning_effort: "low", temperature: 0, max_tokens: 4096,
     }, signal);
     const r = JSON.parse((await resp.json()).choices[0].message.content);
     const scores = [r.correctness, r.procedure_following, r.conciseness].map(Number);
-    if (scores.some((s) => !(s >= 0 && s <= 1))) throw new Error("採点の形式が正しくありません。もう一度お試しください。");
+    if (scores.some((s) => !(s >= 0 && s <= 1))) throw new Error(t("key_040"));
     diagnosis = { scores, total: 0.5 * scores[0] + 0.3 * scores[1] + 0.2 * scores[2], feedback: String(r.feedback) };
   } catch (err) {
-    diagnosis = { problem: err.name === "AbortError" ? "診断を停止しました。" : `診断できませんでした: ${err.message || err}` };
+    diagnosis = { problem: err.name === "AbortError" ? t("key_041") : t("key_042", err.message || err) };
   }
   show({ diagnosis });
   end();
