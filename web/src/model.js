@@ -1,4 +1,5 @@
 // Loading the model, the context size, and asking it.
+import { t } from "./i18n.js";
 import { app, set } from "./store.js";
 
 export const SLOW_TOKENS = 15000;   // from here on, reading takes long enough to say so
@@ -92,5 +93,5 @@ export async function complete(body, signal) {
   let error = text.slice(0, 300) || `HTTP ${resp.status}`;
   try { error = JSON.parse(text).error.message || error; } catch { /* not JSON */ }
   if (!/exceeds active context window/.test(error)) throw new Error(error);
-  throw Object.assign(new Error(`文脈の長さ（${app.loadedSize}）を超えました。入力欄の「文脈」で長さを上げるか、新しい会話で始めてください。`), { tooLong: true });
+  throw Object.assign(new Error(t("key_118", app.loadedSize)), { tooLong: true });
 }

@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 
 const READ_CHARS: usize = 20000;
 const MAX_BYTES: u64 = 2_000_000;
+const MAX_READ_BYTES: u64 = 50_000_000;
 const MAX_FILES: usize = 300;
 const MAX_MATCHES: usize = 60;
 const MAX_DIFF_LINES: usize = 400;
@@ -217,7 +218,7 @@ impl Folder {
         }
         let (wanted, mut found) = (wanted.to_lowercase(), Vec::new());
         for path in self.walk(pattern) {
-            let Ok((content, _)) = decode(&path) else { continue };  // binary, too large or locked
+            let Ok((content, _)) = decode_with_limit(&path, MAX_READ_BYTES) else { continue };  // binary, too large or locked
             for (i, line) in content.lines().enumerate() {
                 if line.to_lowercase().contains(&wanted) {
                     if found.len() == MAX_MATCHES {
@@ -233,10 +234,12 @@ impl Folder {
 
     fn read(&self, path: &str, start: Option<usize>, stop: Option<usize>) -> Result<String, String> {
         let path = self.inside(path)?;
-        let content = decode(&path)?.0;
+        let content = decode_with_limit(&path, MAX_READ_BYTES)?.0;
         let lines: Vec<_> = content.trim_start_matches('\u{feff}').lines().collect();
         // Measured with the model: for a file that fits into one reply, an outline first only costs time.
-        if start.is_none() && stop.is_none() && content.chars().count() > READ_CHARS && let Some(outline) = self.outline(&path) {
+        if start.is_none() && stop.is_none() && content.chars().count() > READ_CHARS
+            && let Some(outline) = self.outline(&path).or_else(|| markdown_outline(&lines))
+        {
             return Ok(format!("[The file is long: {} lines. This is its outline, with line numbers (@L).]\n{outline}\n\
                 [Now read the lines you need with start_line and stop_line, or find a place with search_files.]", lines.len()));
         }
@@ -406,6 +409,14 @@ impl Folder {
     }
 }
 
+fn markdown_outline(lines: &[&str]) -> Option<String> {
+    let headings: Vec<String> = lines.iter().enumerate()
+        .filter(|(_, line)| line.starts_with('#') && line.trim_start_matches('#').starts_with(' '))
+        .map(|(i, line)| format!("{} @L{}", line.trim(), i + 1))
+        .collect();
+    (!headings.is_empty()).then(|| headings.join("\n").chars().take(READ_CHARS / 4).collect())
+}
+
 /// Windows: devices such as NUL, and "file:stream", which would hide content.
 fn reserved(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
@@ -415,12 +426,16 @@ fn reserved(name: &str) -> bool {
         || ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"].contains(&stem.as_str()) || numbered("COM") || numbered("LPT")
 }
 
-/// Text, and whether it is Shift_JIS: Japanese Windows files are that or UTF-8.
 fn decode(path: &Path) -> Result<(String, bool), String> {
+    decode_with_limit(path, MAX_BYTES)
+}
+
+/// Text, and whether it is Shift_JIS: Japanese Windows files are that or UTF-8.
+fn decode_with_limit(path: &Path, limit: u64) -> Result<(String, bool), String> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let failed = |e: std::io::Error| if e.kind() == ErrorKind::NotFound { format!("{name} does not exist") } else { format!("{name}: {e}") };
-    if path.metadata().map_err(failed)?.len() > MAX_BYTES {
-        return Err(format!("{name} is larger than {} MB", MAX_BYTES / 1_000_000));
+    if path.metadata().map_err(failed)?.len() > limit {
+        return Err(format!("{name} is larger than {} MB", limit / 1_000_000));
     }
     let data = fs::read(path).map_err(failed)?;
     if !data.contains(&0) {
@@ -612,6 +627,19 @@ mod tests {
         let started = Instant::now();
         assert_eq!(run("read_file", json!({"file": "huge.js"})).contains("@L"), work.lean_ctx.exists());
         assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
+
+        // Large files (> 2 MB) can be outlined, searched, and read in line slices.
+        let mut big_md = String::from("# Report Title\n\n");
+        big_md.push_str(&"Paragraph text filler for size testing.\n".repeat(60_000));
+        big_md.push_str("\n## Key Findings\nTotal litter items counted: 42195.\n");
+        fs::write(work.root.join("big.md"), &big_md).unwrap();
+        let md_outline = run("read_file", json!({"file": "big.md"}));
+        assert!(md_outline.contains("# Report Title @L1") && md_outline.contains("## Key Findings @L"), "{md_outline}");
+        let hit = run("search_files", json!({"text": "42195"}));
+        assert!(hit.contains("big.md:") && hit.contains("42195"), "{hit}");
+        let hit_line: usize = hit.split(':').nth(1).unwrap().parse().unwrap();
+        let slice = run("read_file", json!({"file": "big.md", "start_line": hit_line - 1, "stop_line": hit_line}));
+        assert!(slice.contains("## Key Findings") && slice.contains("42195"), "{slice}");
         fs::remove_dir_all(top).unwrap();
     }
 

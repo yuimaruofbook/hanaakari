@@ -41,6 +41,46 @@ TOOLS = {
 }
 
 
+def setup_user_dir():
+    """Ensure Documents/Hanaakari/prompts and history exist, migrating legacy history if present."""
+    user_dir = Path.home() / "Documents" / "Hanaakari"
+    (user_dir / "prompts").mkdir(parents=True, exist_ok=True)
+    history_dir = user_dir / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    legacy_history = HERE / "history"
+    if legacy_history.is_dir():
+        for item in legacy_history.iterdir():
+            dest = history_dir / item.name
+            if not dest.exists():
+                shutil.move(str(item), str(dest))
+        if not any(legacy_history.iterdir()):
+            legacy_history.rmdir()
+
+
+def relocate():
+    """On macOS, move release installs out of ~/Downloads into ~/Library/Application Support/Hanaakari."""
+    if not MAC or (HERE / "Cargo.toml").exists():
+        return None
+    target = Path.home() / "Library" / "Application Support" / "Hanaakari"
+    if HERE == target:
+        return os.environ.get("HANAAKARI_INSTALL_ORIGIN")
+    target.mkdir(parents=True, exist_ok=True)
+    keep_existing = {".venv", "history", "backup", "notes", "studio"}
+    for item in HERE.iterdir():
+        if item.name in keep_existing or item.name.startswith("."):
+            continue
+        dest = target / item.name
+        if dest.is_dir() and not dest.is_symlink():
+            shutil.rmtree(dest)
+        elif dest.exists() or dest.is_symlink():
+            dest.unlink()
+        if item.is_dir():
+            shutil.copytree(item, dest)
+        else:
+            shutil.copy2(item, dest)
+    env = {**os.environ, "HANAAKARI_INSTALL_ORIGIN": str(HERE)}
+    os.execve(sys.executable, [sys.executable, str(target / "install.py"), *sys.argv[1:]], env)
+
 def packages():
     def uv(*args):
         subprocess.run([os.environ.get("UV", "uv"), *args], check=True, cwd=HERE)
@@ -48,9 +88,8 @@ def packages():
     uv("venv", "--clear", "--python", "3.13", ".venv")
     install = ("pip", "install", "--python", str(PYTHON))
     if not MAC:  # cu130, not the cu126 build the vendor suggests: RTX 50 GPUs need it
-        uv(*install, "torch==2.14.1+cu130", "--index-url", "https://download.pytorch.org/whl/cu130")
-    # The date pins every indirect dependency to what was tested.
-    uv(*install, "fermion-research==0.3.25", "--exclude-newer", "2026-12-25T00:00:00Z")
+        uv(*install, "torch==2.14.1+cu130", "--index-url", "https://pytorch.org")
+    uv(*install, "fermion-research")
     if WINDOWS:  # about 1.3 GB the text engine never loads: speech packages, cuDNN, headers and link libraries
         uv("pip", "uninstall", "--python", str(PYTHON), "scipy", "transformers", "soundfile")
         torch = HERE / ".venv" / "Lib" / "site-packages" / "torch"
@@ -68,7 +107,10 @@ def program():
     if not shutil.which("cargo"):
         sys.exit("プログラム本体がありません。GitHub の Releases から、お使いのOS用のファイルをダウンロードしてください。")
     subprocess.run(["cargo", "build", "--release", "--locked"], check=True, cwd=HERE)
+    PROGRAM.unlink(missing_ok=True)
     shutil.copy2(HERE / "target" / "release" / PROGRAM.name, PROGRAM)
+    if MAC:
+        subprocess.run(["codesign", "--force", "--sign", "-", str(PROGRAM)], check=True)
 
 
 def tools():
@@ -112,7 +154,7 @@ def set_app_id(shortcut):
 def launcher():
     """An icon to start the app. Returns where it is."""
     if WINDOWS:
-        script = ("foreach($f in 'Desktop','Programs'){$p=[Environment]::GetFolderPath($f)+'\\'+$env:NAME+'.lnk';"
+        script = ("foreach($f in 'Desktop','Programs'){$p=[Environment]::GetFolderPath($f)+'\'+$env:NAME+'.lnk';"
                   "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);$s.TargetPath=$env:TARGET;"
                   "$s.Arguments='';$s.WorkingDirectory=$env:FOLDER;$s.IconLocation=$env:ICON;$s.Save();"
                   "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$p}")
@@ -123,18 +165,28 @@ def launcher():
         return "デスクトップとスタートメニューの「花明かり」"
     icon = (HERE / "docs" / "icon.png").read_bytes()
     if MAC:
-        contents = Path.home() / "Applications" / "Hanaakari.app" / "Contents"
+        app = Path.home() / "Applications" / "Hanaakari.app"
+        contents = app / "Contents"
         for folder in ("MacOS", "Resources"):
             (contents / folder).mkdir(parents=True, exist_ok=True)
-        block = b"ic08" + struct.pack(">I", len(icon) + 8) + icon  # a 256-pixel PNG
-        (contents / "Resources" / "icon.icns").write_bytes(b"icns" + struct.pack(">I", len(block) + 8) + block)
+        iconset = contents / "Resources" / "icon.iconset"
+        iconset.mkdir(exist_ok=True)
+        png = HERE / "docs" / "icon.png"
+        for size in (16, 32, 128, 256, 512):
+            subprocess.run(["sips", "-z", str(size), str(size), str(png), "--out", str(iconset / f"icon_{size}x{size}.png")],
+                           check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["sips", "-z", str(size * 2), str(size * 2), str(png), "--out", str(iconset / f"icon_{size}x{size}@2x.png")],
+                           check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["iconutil", "-c", "icns", str(iconset), "-o", str(contents / "Resources" / "icon.icns")], check=True)
+        shutil.rmtree(iconset)
         (contents / "Info.plist").write_bytes(plistlib.dumps({
             "CFBundleName": "花明かり", "CFBundleIdentifier": "io.github.yuimaruofbook.hanaakari", "CFBundleExecutable": "hanaakari",
-            "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon", "NSHighResolutionCapable": True}))
+            "CFBundlePackageType": "APPL", "CFBundleIconFile": "icon.icns", "NSHighResolutionCapable": True}))
         start = contents / "MacOS" / "hanaakari"
-        start.write_text(f"#!/bin/sh\nexec {shlex.quote(str(PROGRAM))}\n", "utf-8")
-        start.chmod(0o755)
-        return str(contents.parent)
+        start.unlink(missing_ok=True)
+        start.symlink_to(PROGRAM)
+        subprocess.run(["touch", str(app)], check=False)
+        return str(app)
     entry = Path.home() / ".local" / "share" / "applications" / "hanaakari.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text(f'[Desktop Entry]\nType=Application\nName=花明かり\nExec="{PROGRAM}"\nPath={HERE}\n'
@@ -145,10 +197,14 @@ def launcher():
 def main():
     if (sys.platform, platform.machine()) not in TOOLS:
         sys.exit("対応環境: Windows (x64) / Linux (x86_64) と NVIDIA GPU、または Apple シリコンの Mac です。")
+    origin = relocate()
+    setup_user_dir()
     program()
     packages()
     tools()
-    print(f"\nインストールが終わりました。{launcher()} から起動できます。")
+    print(f"インストールが終わりました。{launcher()} から起動できます。")
+    if origin:
+        print(f"インストール先は {HERE} です。元のフォルダ ({origin}) は削除しても構いません。")
 
 
 if __name__ == "__main__":

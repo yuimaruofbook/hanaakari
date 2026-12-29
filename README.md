@@ -23,6 +23,7 @@ Fermion Research とは無関係の、非公式のアプリです。
 - **Webで調べる**: 検索してページを読み、出典のURLを付けて答えます。
 - **答えを見直す**: 「ループ」を2以上にすると、答えをもう一度検討し、間違いのある箇所だけを直します。
 - **途中から再開する**: 停止しても、「続けて」と送れば続きから進めます。会話は自動で保存されます。
+- **よく使う指示を呼び出す**: `Documents/Hanaakari/prompts` フォルダに `.md` や `.txt` ファイルを置いておくと、入力欄で `/` を打って一覧から呼び出せます。
 
 | 桜 | 夜桜 |
 |---|---|
@@ -108,7 +109,7 @@ Fermion Research とは無関係の、非公式のアプリです。
 ### 最初の起動、更新、移動
 
 - **最初にメッセージを送るとき**、モデル（約4.8GB）を自動でダウンロードします。
-- **更新するとき**は、アプリを閉じ、新しい版を同じフォルダに上書きして、インストーラーをもう一度実行します。会話、設定、モデルはそのまま残ります。`AGENTS.md` を編集しているときは、上書きされるので、先に控えを取ってください。
+- **更新するとき**は、アプリを閉じ、新しい版を同じフォルダに上書きして、インストーラーをもう一度実行します。会話（`Documents/Hanaakari/history`）、プロンプト（`Documents/Hanaakari/prompts`）、設定、モデルはそのまま残ります。`AGENTS.md` を編集しているときは、上書きされるので、先に控えを取ってください。
 - **フォルダを移動したとき**も、インストーラーをもう一度実行してください。
 
 ## 使い方
@@ -127,6 +128,13 @@ Fermion Research とは無関係の、非公式のアプリです。
 
 AIへの指示は [`AGENTS.md`](AGENTS.md) に書いてあります。編集すると、次のメッセージから反映されます。
 
+### よく使う指示の再利用（スラッシュコマンド）
+
+`Documents/Hanaakari/prompts` フォルダに `.md` または `.txt` ファイル（例: `summarize.md`、`translate.md`）を保存すると、チャット入力欄で `/` を入力したときに候補が表示されます。
+
+- 矢印キー（↑ / ↓）と `Tab` / `Enter` キー、またはクリックで入力欄に挿入できます。
+- ファイル内に `{{言語}}` のようなプレースホルダーを書いておくと、挿入時に最初の `{{...}}` が自動で選択され、そのまま上書きして入力できます。
+
 ## 困ったとき
 
 | 症状 | 対処 |
@@ -142,7 +150,7 @@ AIへの指示は [`AGENTS.md`](AGENTS.md) に書いてあります。編集す�
 
 ## 安全とプライバシー
 
-- 会話は `history` フォルダに、暗号化せずに保存します。`backup` フォルダの控えは、自動では消えません。
+- 会話は `Documents/Hanaakari/history` フォルダに、暗号化せずに保存します。`backup` フォルダの控えは、自動では消えません。
 - Web検索をオンにすると、検索語が Yahoo!検索 に送られます。会話の内容が検索語に含まれることもあるので、機密の話題ではオフにしてください。
 - ファイルを読んだ会話では、AIが初めてのURLを開く前に確認します（自動モードでは開きません）。Webページに仕込まれた指示で、内容が外に送られるのを防ぐためです。
 - AIは、プログラムやコマンドを実行できません。
@@ -187,6 +195,7 @@ Hanaakari (花明かり, "the glow of cherry blossoms at night") is an unofficia
 
 - Pick a folder and let the model read and edit its files. Every change is shown as a diff and needs your approval, unless you switch to automatic mode.
 - Context of up to 131K tokens, optional web search, and a review loop that corrects only the wrong parts of an answer.
+- Reusable prompts: save `.md` or `.txt` files in `Documents/Hanaakari/prompts` and type `/` in the chat box to insert them (with automatic selection of `{{placeholder}}` variables).
 - Light: the window takes about 0.1 GB of memory and no GPU. A chat takes about 6.7 GB of GPU memory and a quarter of one processor core, at about 70 tokens per second (RTX 5060 Ti). The model loads when you start typing, and frees the GPU after three idle minutes, one minute after you minimize the window, or when another program needs it.
 
 **Requirements:** Windows 10/11 or Linux (x86_64, WebKitGTK 4.1 from version 2.50) with an NVIDIA GPU (RTX 20 or newer, 8 GB or more, 10 GB for the longest texts), or a Mac with Apple silicon, macOS 26 or later and 16 GB of memory. With the model it has been run on Windows only; on Linux and macOS only the automatic tests run.

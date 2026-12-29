@@ -27,6 +27,7 @@ static ATTACHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<attached_
 
 pub struct Api {
     root: PathBuf,
+    user_dir: PathBuf,
     port: u16,
     folder: Mutex<Option<Folder>>,
     draft: Mutex<Option<String>>,  // the text of a write_file call that came without a file name
@@ -36,10 +37,10 @@ pub struct Api {
 }
 
 impl Api {
-    pub fn new(root: PathBuf, port: u16) -> Self {
+    pub fn new(root: PathBuf, user_dir: PathBuf, port: u16) -> Self {
         let installed = root.join("bin").join(if cfg!(windows) { "obscura.exe" } else { "obscura" });
         let browser = Browser::new(if installed.exists() { installed } else { "obscura".into() });  // or one on the PATH
-        Api { root, port, browser, folder: Mutex::default(), draft: Mutex::default(), history: Mutex::default(), model: Mutex::default() }
+        Api { root, user_dir, port, browser, folder: Mutex::default(), draft: Mutex::default(), history: Mutex::default(), model: Mutex::default() }
     }
 
     /// Exists while the window is minimized; tells the engine to wait less before it unloads the model.
@@ -72,6 +73,7 @@ impl Api {
             "loop_update" => json!(loops::update(text(0), text(1), number(2), number(3))),
             "wake" => { self.wake(text(0))?; Value::Null }
             "release" => { self.release(); Value::Null }
+            "list_prompts" => self.list_prompts(),
             "list_chats" => self.list_chats(),
             "load_chat" => {
                 let _reading = self.history.lock().unwrap();
@@ -242,17 +244,32 @@ impl Api {
         }
     }
 
+    /* ---- Reusable prompts ---- */
+    fn list_prompts(&self) -> Value {
+        let mut prompts: Vec<_> = fs::read_dir(self.user_dir.join("prompts")).into_iter().flatten().flatten().filter_map(|entry| {
+            let path = entry.path();
+            if !path.is_file() { return None; }
+            let name = path.file_stem()?.to_str()?.to_string();
+            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+            if ext != "md" && ext != "txt" { return None; }
+            let content = fs::read_to_string(&path).ok()?;
+            Some((name.clone(), json!({"name": name, "content": content})))
+        }).collect();
+        prompts.sort_by(|a, b| a.0.cmp(&b.0));
+        prompts.into_iter().map(|(_, p)| p).collect()
+    }
+
     /* ---- Saved chats ---- */
     fn chat_path(&self, id: &str) -> Result<PathBuf, String> {
         let valid = (1..=40).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase());
-        if valid { Ok(self.root.join("history").join(format!("{id}.json"))) } else { Err("bad chat id".into()) }
+        if valid { Ok(self.user_dir.join("history").join(format!("{id}.json"))) } else { Err("bad chat id".into()) }
     }
 
     /// The newest first. A damaged file must not hide the other chats.
     // shortcut: reads every chat to get its title, add an index if thousands of chats make this slow
     fn list_chats(&self) -> Value {
         let _reading = self.history.lock().unwrap();
-        let mut chats: Vec<_> = fs::read_dir(self.root.join("history")).into_iter().flatten().flatten().filter_map(|entry| {
+        let mut chats: Vec<_> = fs::read_dir(self.user_dir.join("history")).into_iter().flatten().flatten().filter_map(|entry| {
             let path = entry.path();
             let id = path.file_name()?.to_str()?.strip_suffix(".json")?.to_string();
             let saved: Value = serde_json::from_str(&fs::read_to_string(&path).ok()?).ok()?;
@@ -292,7 +309,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         for folder in ["work", "studio"] { fs::create_dir_all(root.join(folder)).unwrap(); }
         fs::write(root.join("AGENTS.md"), "Rules").unwrap();
-        Api::new(root, 1)
+        Api::new(root.clone(), root, 1)
     }
 
     #[test]
@@ -303,7 +320,7 @@ mod tests {
         assert_eq!(list(), json!([]));
         let chat = json!([{"role": "user", "content": "こんにちは\n元気?"}, {"role": "assistant", "content": "はい"}]);
         save("abc1", &chat).unwrap();
-        fs::write(api.root.join("history/broken.json"), "{").unwrap();
+        fs::write(api.user_dir.join("history/broken.json"), "{").unwrap();
         assert_eq!(api.call("load_chat", &[json!("abc1")]).unwrap(), chat);
         let file = "<attached_file name=\"a b.txt\">\nx\n</attached_file>\n\n";
         let title = |content: &str| {
@@ -322,6 +339,24 @@ mod tests {
             scope.spawn(|| for _ in 0..60 { api.call("load_chat", &[json!("abc1")]).unwrap(); });
             for _ in 0..60 { assert_eq!(list().as_array().unwrap().len(), 1); }
         });
+        fs::remove_dir_all(&api.root).unwrap();
+    }
+
+    #[test]
+    fn lists_prompts() {
+        let api = api("prompts");
+        assert_eq!(api.call("list_prompts", &[]).unwrap(), json!([]));
+        fs::create_dir_all(api.user_dir.join("prompts")).unwrap();
+        fs::write(api.user_dir.join("prompts/summarize.md"), "要約してください").unwrap();
+        fs::write(api.user_dir.join("prompts/translate.txt"), "Translate this").unwrap();
+        fs::write(api.user_dir.join("prompts/ignored.json"), "{}").unwrap();
+        assert_eq!(
+            api.call("list_prompts", &[]).unwrap(),
+            json!([
+                {"name": "summarize", "content": "要約してください"},
+                {"name": "translate", "content": "Translate this"}
+            ])
+        );
         fs::remove_dir_all(&api.root).unwrap();
     }
 

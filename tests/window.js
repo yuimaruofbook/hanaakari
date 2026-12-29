@@ -52,6 +52,21 @@
     await useFolder(window.WORK);
     await until("the folder's name", () => document.getElementById("folderBtn").innerText.trim() === "作業");
 
+    // Reusable prompt slash-command menu.
+    await until("the loaded prompts", () => app.prompts.length === 1);
+    document.querySelector("[contenteditable=true]").focus();
+    document.execCommand("insertText", false, "/");
+    const promptOption = await until("the slash command option", () => all("[role=option]").find((el) => el.innerText.includes("/greet")));
+    promptOption.click();
+    await until("the inserted prompt", () => app.draft === "こんにちは {{名前}}!" && !document.querySelector("[role=listbox]"));
+    script.push(say("こんにちは！"));
+    document.execCommand("insertText", false, "花子");
+    await until("the filled prompt", () => app.draft === "こんにちは 花子!");
+    send().click();
+    await until("the empty field", () => app.draft === "");
+    await finished();
+
+
     /* Typed and sent like a user does: the field must take it and be empty afterwards. */
     async function request(text, ...replies) {
       script.splice(0, Infinity, ...replies);

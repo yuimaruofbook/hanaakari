@@ -35,6 +35,7 @@ enum Call {
     Answer(Value, Result<Value, String>),
     PickFolder(Value),
     Caption(String, String),
+    Title(String, String),
     Test(Value, String, Value),
 }
 
@@ -63,6 +64,17 @@ fn serve(mut stream: TcpStream) -> std::io::Result<()> {
     stream.write_all(body)
 }
 
+/// User-facing folder (`~/Documents/Hanaakari`) for saved chats and reusable prompts.
+fn user_folder(root: &Path, testing: bool) -> PathBuf {
+    if testing {
+        return root.to_path_buf();
+    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    let dir = home.map(|h| h.join("Documents").join("Hanaakari")).unwrap_or_else(|| root.to_path_buf());
+    let _ = fs::create_dir_all(dir.join("prompts"));
+    dir
+}
+
 /// Opens the window and stays there until it is closed. `test` is a script for the page that reports through `test_done`.
 pub fn run(root: PathBuf, test: Option<String>) -> ! {
     let state = root.join("studio");
@@ -81,7 +93,8 @@ pub fn run(root: PathBuf, test: Option<String>) -> ! {
         thread::spawn(|| serve(stream));
     });
 
-    let api = Arc::new(Api::new(root.clone(), model_port));
+    let user_dir = user_folder(&root, test.is_some());
+    let api = Arc::new(Api::new(root.clone(), user_dir, model_port));
     let _ = fs::remove_file(api.minimized());
     let _ = fs::remove_dir_all(api.notes());
     let event_loop = EventLoopBuilder::<Call>::with_user_event().build();
@@ -107,6 +120,7 @@ pub fn run(root: PathBuf, test: Option<String>) -> ! {
             let _ = match name.as_str() {
                 "pick_folder" => sender.send_event(Call::PickFolder(id)),
                 "caption" => sender.send_event(Call::Caption(text(0), text(1))),
+                "title" => sender.send_event(Call::Title(text(0), text(1))),
                 _ if testing && name.starts_with("test_") => sender.send_event(Call::Test(id, name, args.into_iter().next().unwrap_or_default())),
                 _ => {
                     let (sender, api) = (sender.clone(), api_calls.clone());
@@ -127,7 +141,7 @@ pub fn run(root: PathBuf, test: Option<String>) -> ! {
         builder.with_additional_browser_args("--disable-gpu --force-prefers-reduced-motion --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection")
     };
     #[cfg(target_os = "macos")]
-    let _menu = edit_menu();
+    let (_menu, edit_submenu) = edit_menu();
     #[cfg(not(target_os = "linux"))]
     let webview = builder.build(&window).expect("no web view");
     #[cfg(target_os = "linux")]
@@ -151,6 +165,15 @@ pub fn run(root: PathBuf, test: Option<String>) -> ! {
                 answer(id, Ok(chosen.map(|path| api.set_folder(&path.to_string_lossy())).unwrap_or_default().into()));
             }
             Event::UserEvent(Call::Caption(background, text)) => desktop::color_caption(&window, &background, &text),
+            Event::UserEvent(Call::Title(window_title, edit_label)) => {
+                if !window_title.is_empty() {
+                    window.set_title(&window_title);
+                }
+                #[cfg(target_os = "macos")]
+                if !edit_label.is_empty() {
+                    edit_submenu.set_text(&edit_label);
+                }
+            }
             Event::UserEvent(Call::Test(id, name, value)) => match name.as_str() {
                 "test_minimize" => { window.set_minimized(value == true); answer(id, Ok(Value::Null)); }
                 "test_minimized" => answer(id, Ok(json!(api.minimized().exists()))),
@@ -202,14 +225,14 @@ fn icon(root: &Path) -> Option<Icon> {
 
 /// Without this menu, macOS would not know the keys for copy and paste.
 #[cfg(target_os = "macos")]
-fn edit_menu() -> muda::Menu {
+fn edit_menu() -> (muda::Menu, muda::Submenu) {
     use muda::{Menu, PredefinedMenuItem as Item, Submenu};
     let app = Submenu::with_items(desktop::TITLE, true, &[&Item::hide(None), &Item::separator(), &Item::quit(None)]).unwrap();
-    let edit = Submenu::with_items("編集", true, &[&Item::undo(None), &Item::redo(None), &Item::separator(), &Item::cut(None),
+    let edit = Submenu::with_items("Edit", true, &[&Item::undo(None), &Item::redo(None), &Item::separator(), &Item::cut(None),
         &Item::copy(None), &Item::paste(None), &Item::select_all(None)]).unwrap();
     let menu = Menu::with_items(&[&app, &edit]).unwrap();
     menu.init_for_nsapp();
-    menu
+    (menu, edit)
 }
 
 /// For the tests: a picture of the screen, to look at the result on systems we do not have here.
