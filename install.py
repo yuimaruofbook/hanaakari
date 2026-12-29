@@ -49,8 +49,7 @@ def packages():
     install = ("pip", "install", "--python", str(PYTHON))
     if not MAC:  # cu130, not the cu126 build the vendor suggests: RTX 50 GPUs need it
         uv(*install, "torch==2.14.1+cu130", "--index-url", "https://download.pytorch.org/whl/cu130")
-    # The date pins every indirect dependency to what was tested.
-    uv(*install, "fermion-research==0.3.25", "--exclude-newer", "2026-12-25T00:00:00Z")
+    uv(*install, "fermion-research")
     if WINDOWS:  # about 1.3 GB the text engine never loads: speech packages, cuDNN, headers and link libraries
         uv("pip", "uninstall", "--python", str(PYTHON), "scipy", "transformers", "soundfile")
         torch = HERE / ".venv" / "Lib" / "site-packages" / "torch"
@@ -68,7 +67,10 @@ def program():
     if not shutil.which("cargo"):
         sys.exit("プログラム本体がありません。GitHub の Releases から、お使いのOS用のファイルをダウンロードしてください。")
     subprocess.run(["cargo", "build", "--release", "--locked"], check=True, cwd=HERE)
+    PROGRAM.unlink(missing_ok=True)
     shutil.copy2(HERE / "target" / "release" / PROGRAM.name, PROGRAM)
+    if MAC:
+        subprocess.run(["codesign", "--force", "--sign", "-", str(PROGRAM)], check=True)
 
 
 def tools():
